@@ -3,8 +3,9 @@
 1. Warm-up: one short request, not counted.
 2. Decode: 1 request, greedy, 256 tokens (128 on boxes under 30 tok/s), code and prose separately;
    per workload one discarded run, then median of 3, so speculative decoding has settled.
-3. Prefill: 8K prompt with a random prefix (no prompt-cache hit). Sizing probes, one warm-up prefill
-   of the final length (not counted), then two timed runs: "cold" means no cache hit, not a cold engine.
+3. Prefill: a prompt of exactly 8192 prompt tokens as the server counts them (or the closest count below),
+   with a random 16-digit prefix (no prompt-cache hit). Sizing probes, one warm-up prefill of the final
+   length (not counted), then two timed runs with the same count: "cold" means no cache hit, not a cold engine.
 4. Sanity: 8 exact-answer prompts.
 Peak memory and power are sampled in the background by the caller.
 Prompts and timing follow the recipe repos' speed_receipt.py.
@@ -31,7 +32,10 @@ _FILLER = (
     "[Section {idx:04d}] A local inference server reads the prompt, fills its key-value cache layer by layer, "
     "and only then starts to write the first token, so long documents cost time before any answer appears.\n"
 )
-PREFILL_TARGET = 8192
+PREFILL_TARGET = 8192    # exact prompt-token count aimed at; never above it
+PREFILL_PROBES = 6       # sizing requests (max_tokens 1, fresh nonce each) to hit the count
+NONCE_DIGITS = 16
+_TAIL = " data"
 PREFILL_RESERVE = 256  # tokens kept free for chat template and output when n_ctx is small
 REPS = 3
 DISCARD = 1             # discarded decode runs per workload
@@ -40,16 +44,23 @@ DECODE_TOKENS_SLOW = 128
 SLOW_TOK_S = 30.0       # below this warm-up speed the shorter length keeps a run near 2.5 min
 
 
-def padded_prompt(target_tokens: int, chars_per_token: float, nonce: str) -> str:
-    head = f"[Run {nonce}]\n"
-    total = int(target_tokens * chars_per_token)
-    parts, n, i = [head], len(head), 0
-    while n < total:
-        i += 1
-        s = _FILLER.format(idx=i)
-        parts.append(s)
-        n += len(s)
+def new_nonce() -> str:
+    """16 random decimal digits: unique per request (no prompt-cache hit), and unlike hex its token
+    count does not depend on the value, because tokenizers split digit runs by length only."""
+    return "".join(str(secrets.randbelow(10)) for _ in range(NONCE_DIGITS))
+
+
+def padded_prompt(sections: int, tail: int, nonce: str) -> str:
+    """Fixed filler: whole sections for coarse size, `tail` short words (one token each in common
+    tokenizers) for the last few tokens. Same sections and tail give the same token count on every run."""
+    parts = [f"[Run {nonce}]\n"] + [_FILLER.format(idx=i) for i in range(1, sections + 1)]
+    if tail > 0:
+        parts.append(_TAIL * tail + "\n")
     return "".join(parts) + "\nIn one sentence, what is this document about?"
+
+
+def _sections_for(target: int, chars_per_token: float = 4.0) -> int:
+    return max(1, int(target * chars_per_token / len(_FILLER.format(idx=1))))
 
 
 def _row(step: str, res: dict[str, Any], **kw: Any) -> dict[str, Any]:
@@ -120,33 +131,68 @@ def run(
         limited_by = f"server context {n_ctx} tokens"
     prefill: dict[str, Any] = {"target_tokens": target, "server_n_ctx": n_ctx, "limited_by": limited_by}
     try:
-        cpt = 4.0
-        for i in range(3):
-            emit(f"prefill sizing {i + 1} ...")
-            cal = call(padded_prompt(target, cpt, secrets.token_hex(8)), 1)
-            rows.append(_row("prefill_sizing", cal))
-            if cal["tokens_estimated"] or cal["prompt_tokens"] <= 0:
+        # Size the prompt to exactly `target` prompt tokens as the server counts them (chat template
+        # included), or the closest count below it. Every probe uses a fresh nonce, so nothing is cached,
+        # and the timed runs reuse the chosen sections and tail with fresh nonces: same count each run.
+        secs, tail = _sections_for(target), 0
+        per_sec = None   # tokens per filler section
+        anchor = None    # first probe at the current section count, to measure tokens per tail word
+        best = None      # (tokens, sections, tail): largest count at or under target
+        last = None
+        probes = 0
+        for _ in range(PREFILL_PROBES):
+            emit(f"prefill sizing {probes + 1} ...")
+            cal = call(padded_prompt(secs, tail, new_nonce()), 1)
+            probes += 1
+            rows.append(_row("prefill_sizing", cal, sections=secs, tail=tail))
+            got = cal["prompt_tokens"]
+            if cal["tokens_estimated"] or got <= 0:
+                best = best or (got, secs, tail)
                 break
-            drift = (cal["prompt_tokens"] - target) / target
-            # chars per token actually seen = chars sent / tokens counted
-            cpt = max(1.0, min(12.0, cpt * target / cal["prompt_tokens"]))
-            if abs(drift) <= 0.02:
+            if per_sec is None:
+                per_sec = got / secs
+            if anchor is None or anchor[1] != secs:
+                anchor = (got, secs, tail)
+            tcost = (got - anchor[0]) / (tail - anchor[2]) if tail != anchor[2] and got != anchor[0] else 1.0
+            last = (got, secs, tail)
+            if got <= target and (best is None or got > best[0]):
+                best = (got, secs, tail)
+            if got == target:
                 break
+            new_tail = tail + (target - got) / tcost
+            if new_tail < 0 or new_tail * tcost > 2 * per_sec:  # out of the tail's range: move whole sections
+                room = new_tail * tcost
+                move = int(room // per_sec) if room >= 0 else -int(-room // per_sec) - 1
+                secs = max(1, secs + move)
+                new_tail = (room - move * per_sec) / tcost
+            tail = max(0, int(new_tail))
+            if (secs, tail) == last[1:]:
+                break  # no further step possible
+        if best is None:  # every probe overshot: drop sections until under target, unmeasured
+            secs = max(1, secs - 1 - int(((last[0] - target) / (per_sec or 1.0))))
+            best = (None, secs, 0)
+        sized_tokens, secs, tail = best
+        prefill.update(sizing_probes=probes, sized_prompt_tokens=sized_tokens)
         # warm-up prefill of the final length (fresh prefix, not counted): the engine's prompt path is warm,
         # so the timed runs measure a prompt without cache hit, not engine start-up
         emit("prefill warm-up ...")
-        rows.append(_row("prefill_warmup", call(padded_prompt(target, cpt, secrets.token_hex(8)), 8)))
+        rows.append(_row("prefill_warmup", call(padded_prompt(secs, tail, new_nonce()), 8), sections=secs, tail=tail))
         ttft, ptps, ptoks = [], [], []
         for rep in range(2):
             emit(f"prefill cold {rep + 1}/2 ...")
-            r = call(padded_prompt(target, cpt, secrets.token_hex(8)), 8)
-            rows.append(_row("prefill", r, rep=rep + 1))
+            r = call(padded_prompt(secs, tail, new_nonce()), 8)
+            rows.append(_row("prefill", r, rep=rep + 1, sections=secs, tail=tail))
             ttft.append(r["ttft_s"]); ptps.append(r["prefill_tok_s"]); ptoks.append(r["prompt_tokens"])
         prefill.update(
             prompt_tokens=int(statistics.median(ptoks)),
+            prompt_tokens_runs=ptoks,
             ttft_s=round(statistics.median(ttft), 3),
             prefill_tok_s=round(statistics.median(ptps), 1),
         )
+        if len(set(ptoks)) > 1 or (sized_tokens is not None and ptoks[0] != sized_tokens):
+            warnings.append(f"prefill prompt-token count varied between runs: sized {sized_tokens}, timed {ptoks}")
+        if max(ptoks) > target:
+            nonstd.append(f"prefill prompt was {max(ptoks)} tokens, above the {target} limit")
         drift = abs(prefill["prompt_tokens"] - target) / target
         if drift > 0.05:
             nonstd.append(f"prefill prompt was {prefill['prompt_tokens']} tokens, aimed at {target}")

@@ -13,7 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import stub_server  # noqa: E402
 
-from aktor_verify import cli, manifest, receipt, sampler, sanity  # noqa: E402
+from aktor_verify import card, cli, manifest, receipt, sampler, sanity  # noqa: E402
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "Qwen4-Basalt-NVFP4.aktor.json"
 
@@ -195,6 +195,46 @@ class Integration(unittest.TestCase):
                                    ("prefill_tok_s_min", "prefill_tok_s")):
                     self.assertLessEqual(e[floor], 0.8 * ref[val] + 1e-9, f"{f.name} {e['match']} {floor}")
                     self.assertGreater(e[floor], 0.79 * ref[val], f"{f.name} {e['match']} {floor}")
+
+    def test_prefill_prompt_has_exact_fixed_count(self):
+        code, r, *_ = self._run(["--word-tokens"])
+        self.assertEqual(code, 0)
+        pre = r["results"]["prefill_8k"]
+        self.assertEqual(pre["prompt_tokens"], 8192)
+        self.assertEqual(pre["prompt_tokens_runs"], [8192, 8192])
+        self.assertEqual(pre["sized_prompt_tokens"], 8192)
+        timed = [q for q in r["results"]["requests"] if q["step"] in ("prefill_warmup", "prefill")]
+        self.assertEqual({q["prompt_tokens"] for q in timed}, {8192})
+        self.assertLessEqual(pre["sizing_probes"], 6)
+        self.assertNotIn("varied", " ".join(r["warnings"]))
+
+    def test_prefill_count_never_above_target_with_coarse_tokenizer(self):
+        code, r, *_ = self._run(["--cpt", "4.7"])
+        pre = r["results"]["prefill_8k"]
+        self.assertLessEqual(max(pre["prompt_tokens_runs"]), 8192)
+        self.assertEqual(len(set(pre["prompt_tokens_runs"])), 1)
+        self.assertGreater(pre["prompt_tokens"], 8192 * 0.98)
+
+    def test_nonce_is_digits_and_unique(self):
+        from aktor_verify import avp1
+        a, b = avp1.new_nonce(), avp1.new_nonce()
+        self.assertTrue(a.isdigit() and len(a) == 16 and a != b)
+        self.assertNotEqual(avp1.padded_prompt(10, 3, a), avp1.padded_prompt(10, 3, b))
+        self.assertEqual(len(avp1.padded_prompt(10, 3, a)), len(avp1.padded_prompt(10, 3, b)))
+
+    def test_card_apple_label_and_engine_deviation(self):
+        code, r, *_ = self._run([], extra=["--engine-version", "de73ebe5"])
+        f = card.card_fields(r)
+        self.assertIn("ENGINE DIFFERS FROM RECIPE", f["footer"])
+        self.assertIn("de73ebe5", f["meta"])
+        r["hardware"]["kind"] = "nvidia"
+        self.assertEqual(card.card_fields(r)["cells"][3][0], "PEAK VRAM")
+        r["hardware"]["kind"] = "apple"
+        self.assertEqual(card.card_fields(r)["cells"][3][0], "PEAK UNIFIED MEMORY")
+        r["hardware"]["kind"] = "dgx_spark"
+        self.assertEqual(card.card_fields(r)["cells"][3][0], "PEAK SYSTEM MEMORY")
+        code, r, *_ = self._run([])
+        self.assertNotIn("ENGINE DIFFERS", card.card_fields(r)["footer"])
 
     def test_no_usage_marks_estimated(self):
         code, r, png, ok, *_ = self._run(["--no-usage"], recipe=None)

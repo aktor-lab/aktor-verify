@@ -12,18 +12,18 @@ Start your server, wait until `/v1/models` answers, then run this in the recipe 
 [uv](https://docs.astral.sh/uv/) and Python 3.9+):
 
 ```bash
-uvx --from git+https://github.com/aktor-lab/aktor-verify@v0.1.4 aktor-verify --recipe ./aktor.json --yes
+uvx --from git+https://github.com/aktor-lab/aktor-verify@v0.1.5 aktor-verify --recipe ./aktor.json --yes
 ```
 
 Without uv:
 
 ```bash
 # pipx
-pipx run --spec git+https://github.com/aktor-lab/aktor-verify@v0.1.4 aktor-verify --recipe ./aktor.json --yes
+pipx run --spec git+https://github.com/aktor-lab/aktor-verify@v0.1.5 aktor-verify --recipe ./aktor.json --yes
 
 # plain venv
 python3 -m venv .aktor-verify
-.aktor-verify/bin/pip install git+https://github.com/aktor-lab/aktor-verify@v0.1.4
+.aktor-verify/bin/pip install git+https://github.com/aktor-lab/aktor-verify@v0.1.5
 .aktor-verify/bin/aktor-verify --recipe ./aktor.json --yes
 ```
 
@@ -46,9 +46,9 @@ card is also printed as text in the terminal.
 | Detect | GPU, VRAM, driver, CPU, OS, Apple chip; model id from the server; which GPUs serve the model |
 | Warm-up | one short request, not counted |
 | Decode | 1 request, greedy, 256 tokens (128 on boxes under 30 tok/s), code and prose separately: one discarded run each, then median of 3 |
-| Prefill | 8K prompt with a random prefix (no prompt-cache hit) after one warm-up prefill of the same length: time to first token and prefill tok/s, median of 2 |
+| Prefill | a prompt of exactly 8,192 tokens as the server counts them (or the closest count below) with a random 16-digit prefix (no prompt-cache hit), after one warm-up prefill of the same length: time to first token and prefill tok/s, median of 2. Every run gets the same token count, and the receipt records it |
 | Sanity | 8 exact-answer prompts: arithmetic, fixed JSON, copy a plain sentence, stops by itself, no loop |
-| Sampling | peak memory and power draw in the background (NVIDIA via nvidia-smi; DGX Spark system memory, and its nvidia-smi power is marked `partial`, a partial GB10 sensor, not system power; Mac "not measured") |
+| Sampling | peak memory and power draw in the background (NVIDIA via nvidia-smi; DGX Spark system memory, and its nvidia-smi power is marked `partial`, a partial GB10 sensor, not system power; Mac: not measured yet) |
 | Weights | with `--weights PATH`, the weights file at PATH is hashed after the run and compared with the recipe |
 
 Token counts come from the server's `usage` field. Without it, counts are estimated from text
@@ -63,10 +63,10 @@ paths or addresses; a model id that is a local path is cut to its last part.
 
 | Tile | Shows |
 |---|---|
-| 01 | decode tok/s, 1 request, code prompt (the headline number), plus hardware, model, engine, quant |
+| 01 | decode tok/s, 1 request, code prompt (the headline number), plus hardware, model, engine, quant. When the running engine differs from the recipe's, the card names the running version and the footer says `ENGINE DIFFERS FROM RECIPE` |
 | 02, 03 | prefill tok/s and time to first token on the cold 8K prompt |
 | 04 | decode tok/s on a prose prompt |
-| 05 | peak VRAM (peak system memory on DGX Spark) |
+| 05 | peak VRAM (peak system memory on DGX Spark, peak unified memory on Apple silicon, where it is not measured yet) |
 | 06 | sanity checks passed, `8/8` |
 | 07 | weights: `verified` (yellow) when `--weights` hashed the file and it matches a hash the recipe accepts, `declared` (grey) when only the recipe's hash is known, `unknown` without any hash, `mismatch` (red) when the hash differs. The first 8 hex characters of the hash stand below |
 | 08 | comparison with the recipe's reference, or the protocol line |
@@ -127,7 +127,7 @@ Declares what the API can't tell reliably. See [`examples/`](examples/).
   "aktor_manifest": 1,
   "recipe": "Qwen4-Basalt-NVFP4",
   "recipe_commit": "40f30766",
-  "tool_version": ">=0.1.4,<0.2",
+  "tool_version": ">=0.1.5,<0.2",
   "model": "Qwen4-35B-A3B",
   "model_aliases": ["Qwen4-35B-A3B", "Qwen4-35B-A3B-NVFP4", "RadixArk--Qwen4-35B-A3B-NVFP4"],
   "engine": {"name": "Basalt", "version": "d3ddafb4"},
@@ -180,6 +180,15 @@ python3 tests/stub_server.py --port 18080            # OpenAI-compatible stub fo
 
 Measuring uses only the Python standard library; Pillow draws the card. If the card fails,
 the JSON and the terminal card still come out; the run never fails because of the picture.
+
+## Release files
+
+Each release wheel is built with `scripts/build-wheel.sh <tag>`: it builds a clean export of the
+tag, sets `SOURCE_DATE_EPOCH` to the tag commit's time and uses the pinned setuptools, so a rebuild
+of the same tag gives the same bytes and the same sha256. A plain `pip wheel .` stamps the current
+file times into the zip and gives a different hash. The sha256 in a release note is the hash of
+that release's wheel file. Releases up to 0.1.4 were built without this script, so their hash
+belongs to the released file only.
 
 ## License
 

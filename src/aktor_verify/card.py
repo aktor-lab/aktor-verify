@@ -79,11 +79,16 @@ def card_fields(r: dict[str, Any]) -> dict[str, Any]:
     rec = r.get("recipe") or {}
     est = res.get("token_counts") == "estimated"
     model = rec.get("model") or r["server"]["model_id"]
-    engine = (rec.get("engine") or {}).get("name")
+    eng = rec.get("engine") or {}
+    engine = eng.get("name")
+    # an engine that differs from the recipe is named on the card, not only in the receipt's warnings
+    eng_differs = any(d.get("field") == "engine.version" for d in r.get("deviations") or [])
+    if engine and eng_differs and eng.get("reported_version"):
+        engine = f'{engine} {str(eng["reported_version"])[:8]}'
     quant = (rec.get("quant") or {}).get("name")
     meta = "  ·  ".join(x for x in (hw["display"], model, engine, quant) if x)
     mem = res.get("peak_memory_gib")
-    mem_label = "PEAK SYSTEM MEMORY" if hw.get("kind") == "dgx_spark" else "PEAK VRAM"
+    mem_label = {"dgx_spark": "PEAK SYSTEM MEMORY", "apple": "PEAK UNIFIED MEMORY"}.get(hw.get("kind"), "PEAK VRAM")
     pre = res.get("prefill_8k") or {}
     ptok = pre.get("prompt_tokens") or pre.get("target_tokens") or 8192
     full = not pre.get("limited_by") and abs(ptok - 8192) <= 0.05 * 8192
@@ -105,7 +110,9 @@ def card_fields(r: dict[str, Any]) -> dict[str, Any]:
         "weights": weights_tile(r),
         "compare": (r.get("comparison") or {}).get("line"),
         "footer": "  ·  ".join([r["integrity"]["receipt_id"], r["protocol"], r["label"],
-                                r["timestamp_utc"][:10]] + (["NON-STANDARD"] if r.get("non_standard") else [])),
+                                r["timestamp_utc"][:10]]
+                               + (["ENGINE DIFFERS FROM RECIPE"] if eng_differs else [])
+                               + (["NON-STANDARD"] if r.get("non_standard") else [])),
     }
 
 

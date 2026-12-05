@@ -2,7 +2,7 @@
   "aktor_manifest": 1,
   "recipe": "Qwen4-TensorFold-FITQ 4.00 bpw",
   "recipe_commit": "da82ab3e",
-  "tool_version": ">=0.1.4,<0.2",
+  "tool_version": ">=0.1.5,<0.2",
   "model": "Qwen4-35B-A3B",
   "model_aliases": [
     "qwen4-fitq-4p0",

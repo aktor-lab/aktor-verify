@@ -2,7 +2,7 @@
   "aktor_manifest": 1,
   "recipe": "Qwen4-Basalt-NVFP4",
   "recipe_commit": "40f30766",
-  "tool_version": ">=0.1.4,<0.2",
+  "tool_version": ">=0.1.5,<0.2",
   "model": "Qwen4-35B-A3B",
   "model_aliases": [
     "Qwen4-35B-A3B",
@@ -36,6 +36,41 @@
       ]
     },
     {
+      "match": "RTX 5090",
+      "engine": {
+        "name": "Basalt",
+        "version": "d3ddafb4"
+      }
+    },
+    {
+      "match": "RTX PRO 4000",
+      "engine": {
+        "name": "Basalt",
+        "version": "d3ddafb4"
+      }
+    },
+    {
+      "match": "RTX PRO 4500",
+      "engine": {
+        "name": "Basalt",
+        "version": "d3ddafb4"
+      }
+    },
+    {
+      "match": "RTX PRO 5000",
+      "engine": {
+        "name": "Basalt",
+        "version": "d3ddafb4"
+      }
+    },
+    {
+      "match": "RTX PRO 6000",
+      "engine": {
+        "name": "Basalt",
+        "version": "d3ddafb4"
+      }
+    },
+    {
       "match": "5060 Ti",
       "engine": {
         "name": "Basalt",
@@ -60,15 +95,15 @@
   "expected": [
     {
       "match": "RTX 5090",
-      "decode_tok_s_min": 387.9,
-      "decode_prose_tok_s_min": 480.3,
-      "prefill_tok_s_min": 14504
+      "decode_tok_s_min": 387.5,
+      "decode_prose_tok_s_min": 472.5,
+      "prefill_tok_s_min": 14354
     },
     {
       "match": "5060 Ti",
-      "decode_tok_s_min": 81.5,
-      "decode_prose_tok_s_min": 84.6,
-      "prefill_tok_s_min": 3403
+      "decode_tok_s_min": 81.2,
+      "decode_prose_tok_s_min": 85.0,
+      "prefill_tok_s_min": 3415
     },
     {
       "match": "GB10",
@@ -81,22 +116,22 @@
     {
       "match": "RTX 5090",
       "label": "RTX 5090",
-      "decode_tok_s": 484.93,
-      "decode_prose_tok_s": 600.44,
-      "prefill_tok_s": 18130,
-      "ttft_s": 0.452,
-      "measured_engine": "6278d542",
-      "tool": "aktor-verify 0.1.4"
+      "decode_tok_s": 484.45,
+      "decode_prose_tok_s": 590.64,
+      "prefill_tok_s": 17943.2,
+      "ttft_s": 0.457,
+      "measured_engine": "d3ddafb4",
+      "tool": "aktor-verify 0.1.5"
     },
     {
       "match": "5060 Ti",
       "label": "RTX 5060 Ti 16 GB",
-      "decode_tok_s": 101.91,
-      "decode_prose_tok_s": 105.86,
-      "prefill_tok_s": 4254,
-      "ttft_s": 1.926,
-      "measured_engine": "d3ddafb4",
-      "tool": "aktor-verify 0.1.4"
+      "decode_tok_s": 101.54,
+      "decode_prose_tok_s": 106.26,
+      "prefill_tok_s": 4269.2,
+      "ttft_s": 1.919,
+      "measured_engine": "6278d542",
+      "tool": "aktor-verify 0.1.5"
     },
     {
       "match": "GB10",

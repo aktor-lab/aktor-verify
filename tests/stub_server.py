@@ -58,7 +58,12 @@ def make_handler(cfg):
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
             prompt = body["messages"][-1]["content"]
             max_t = int(body.get("max_tokens", 16))
-            p_tok = max(1, int(len(prompt) / cfg.cpt))
+            if cfg.word_tokens:
+                # BPE-like: a leading space joins a word, digits are single tokens, so a hex nonce's count
+                # depends on its value; plus a fixed chat-template overhead
+                p_tok = 12 + len(re.findall(r" ?[A-Za-z]+| ?\d|\s+|[^\sA-Za-z\d]", prompt))
+            else:
+                p_tok = max(1, int(len(prompt) / cfg.cpt))
             if p_tok + max_t > cfg.ctx:
                 return self._json(400, {"error": f"prompt is {p_tok} tokens, context is {cfg.ctx}"})
             answer = None
@@ -117,6 +122,7 @@ def parser():
     ap.add_argument("--think", action="store_true")
     ap.add_argument("--report-reasoning", action="store_true", help="usage.completion_tokens_details.reasoning_tokens")
     ap.add_argument("--report-version", default=None, help="serve GET /version with this version")
+    ap.add_argument("--word-tokens", action="store_true", help="count prompt tokens with a BPE-like regex")
     ap.add_argument("--cpt", type=float, default=4.0, help="characters per token of the fake tokenizer")
     ap.add_argument("--report-ctx", action="store_true", help="report meta.n_ctx in /v1/models like Basalt")
     ap.add_argument("--loading-for", type=float, default=0.0, help="report status 'loading' for this many seconds")
