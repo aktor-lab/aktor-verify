@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from . import PROTOCOL, SCHEMA_VERSION, __version__, avp1, client, detect, manifest, receipt
+from . import PROTOCOL, SCHEMA_VERSION, __version__, avp1, client, detect, manifest, receipt, versions
 from .sampler import Sampler
 
 EXIT_OK, EXIT_TOOL, EXIT_SANITY, EXIT_SLOW = 0, 1, 2, 3
@@ -152,15 +152,6 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_TOOL
 
 
-def _versions_match(declared: str | None, reported: str | None) -> bool:
-    """'d3ddafb4 (Unified RC2, sm_120)' matches 'd3ddafb4cd75...' or 'v0.11.0' matches '0.11.0'."""
-    if not declared or not reported:
-        return True
-    tok = lambda s: {t.lower().lstrip("v") for t in re.findall(r"[A-Za-z0-9._-]{4,}", s)}
-    d, r = tok(declared), tok(reported)
-    return any(x.startswith(y) or y.startswith(x) for x in d for y in r)
-
-
 def _main(a: argparse.Namespace) -> int:
     if a.check:
         ok, rid = receipt.check(a.check)
@@ -284,18 +275,23 @@ def _main(a: argparse.Namespace) -> int:
 
     deviations: list[dict[str, Any]] = []
     recipe = None
+    engine_note = None  # not a warning: printed once on stdout when the engine can't be checked
     if man:
         recipe = {k: man.get(k) for k in ("recipe", "recipe_commit", "model", "model_aliases", "quant")}
         eng = dict(man.get("engine") or {})
         declared = eng.pop("version", None)
+        check = versions.compare(declared, reported)
         recipe["engine"] = {**eng, "version": declared, "declared_version": declared,
-                            "reported_version": reported, "reported_source": reported_src}
+                            "reported_version": reported, "reported_source": reported_src,
+                            "version_check": check}
         recipe["manifest_sha256"] = man["_sha256"]
         recipe["variant"] = man.get("_variant")
-        if not _versions_match(declared, reported):
+        if check == versions.DIFFERS:
             deviations.append({"field": "engine.version", "declared": declared, "reported": reported,
                                "source": reported_src})
             warn(f"engine version differs: recipe declares {declared!r}, server/flag reports {reported!r}")
+        elif check == versions.NOT_COMPARABLE:
+            engine_note = versions.hint(str(declared), reported, reported_src)
 
     r: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
@@ -348,6 +344,8 @@ def _main(a: argparse.Namespace) -> int:
     receipt.write(r, out_dir / "receipt.json")
 
     from .card import text_card
+    if engine_note:
+        print(engine_note)
     print(text_card(r))
     if tmp_png:
         import shutil
