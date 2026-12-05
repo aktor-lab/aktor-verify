@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.6
+
+Fix: a recipe that pins the engine by commit (for example Basalt `cea5baa9`) against a server that
+reports only a release version (`basalt 0.6.2` on `/props`) was counted as a deviation, and the card
+said `ENGINE DIFFERS FROM RECIPE` on a correct setup. The two can't be compared, so that is no longer
+a deviation. Measuring (AVP-1) is unchanged.
+
+- The engine check has three outcomes instead of two, recorded as `recipe.engine.version_check`:
+  `match`, `differs` or `not_comparable` (receipt schema 1.2). `differs` stays for a commit against a
+  different commit and a release version against a different one; only `differs` adds a deviation
+  and a warning.
+- `not_comparable` (a commit on one side, only a release version on the other, or no version from
+  the server): no warning on the card. Tile 01 names the recipe's engine and adds a small line with
+  what the server reports, for example `server reports basalt 0.6.2`. The terminal prints one plain
+  line saying the server reports no commit and how to pass it with `--engine-version`.
+- `--engine-version` works as before and wins over the server's report.
+- `render` on a schema 1.1 receipt (0.1.5 and earlier) works the outcome out again from the declared
+  and reported versions; the sealed receipt is not changed. `--check` accepts 1.1 receipts as before.
+- Recipe manifests with `"tool_version": ">=0.1.5,<0.2"` accept 0.1.6.
+
 ## 0.1.5
 
 Protocol AVP-1, prefill step: the prompt rule changes, so this is an AVP-1 protocol change (the name

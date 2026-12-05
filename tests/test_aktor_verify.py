@@ -13,7 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import stub_server  # noqa: E402
 
-from aktor_verify import card, cli, manifest, receipt, sampler, sanity  # noqa: E402
+from aktor_verify import __version__, card, cli, manifest, receipt, sampler, sanity, versions  # noqa: E402
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "Qwen4-Basalt-NVFP4.aktor.json"
 
@@ -57,6 +57,39 @@ class Unit(unittest.TestCase):
     def test_version_spec(self):
         self.assertTrue(manifest.version_ok(">=0.1,<0.2", "0.1.0"))
         self.assertFalse(manifest.version_ok(">=0.2", "0.1.0"))
+        self.assertEqual(__version__, "0.1.6")
+        self.assertTrue(manifest.version_ok(">=0.1.5,<0.2", __version__))
+        for f in sorted(EXAMPLE.parent.glob("*.aktor.json")):
+            self.assertTrue(manifest.version_ok(json.loads(f.read_text())["tool_version"]), f.name)
+
+    def test_engine_version_check_outcomes(self):
+        full = "d3ddafb4cd75557d9fc17e2e5bcd7a6ae67aae3c"
+        cases = [
+            ("cea5baa9", "basalt 0.6.2", "not_comparable"),          # the 0.1.5 false deviation
+            ("d3ddafb4 (Unified RC2, sm_120)", full, "match"),
+            ("d3ddafb4 (Unified RC2, sm_120)", "6278d542", "differs"),
+            ("d3ddafb4", "6278d542b1e0", "differs"),
+            ("v0.11.0", "0.11.0", "match"),
+            ("0.11", "vllm 0.11.0", "match"),
+            ("0.11.0", "0.12.1", "differs"),
+            ("0.11.0", full, "not_comparable"),                      # release declared, server gives a commit
+            ("0.6.2 (cea5baa9)", "basalt 0.6.2", "match"),            # both named: the release decides
+            ("cea5baa9", "build 20261205", "not_comparable"),        # a date is not a commit
+            ("cea5baa9", None, "not_comparable"),
+            (None, "basalt 0.6.2", None),
+            ("nightly", "nightly-build", "match"),
+            ("nightly", "stable", "differs"),
+        ]
+        for declared, reported, want in cases:
+            self.assertEqual(versions.compare(declared, reported), want, (declared, reported))
+
+    def test_engine_hint_names_the_flag(self):
+        line = versions.hint("cea5baa9", "basalt 0.6.2", "/props")
+        self.assertIn("not a commit", line)
+        self.assertIn("--engine-version cea5baa9", line)
+        self.assertIn("--engine-version d3ddafb4", versions.hint("d3ddafb4 (Unified RC2, sm_120)", "basalt 0.6.2", "/props"))
+        self.assertIn("--engine-version 0.11.0", versions.hint("0.11.0", "6278d542b1e0", "/version"))
+        self.assertIn("does not report", versions.hint("cea5baa9", None, None))
 
     def test_model_id_privacy(self):
         self.assertEqual(cli.safe_model_id("/home/someone/models/Qwen4-35B"), "Qwen4-35B")
@@ -347,7 +380,7 @@ class Integration(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(r["server"]["model_id"], "qwen4-35b-a3b")
         self.assertEqual(r["warnings"], [])
-        self.assertEqual(r["schema_version"], "1.1")
+        self.assertEqual(r["schema_version"], "1.2")
         steps = [(x["step"], x.get("workload")) for x in r["results"]["requests"]]
         self.assertIn(("decode_discarded", "code"), steps)
         self.assertIn(("decode_discarded", "prose"), steps)
@@ -364,6 +397,7 @@ class Integration(unittest.TestCase):
         self.assertEqual(eng["declared_version"], "d3ddafb4")
         self.assertEqual((eng["reported_version"], eng["reported_source"]), ("6278d542", "/version"))
         self.assertEqual(r["deviations"][0]["field"], "engine.version")
+        self.assertEqual(eng["version_check"], "differs")
         self.assertFalse(r["non_standard"])
         self.assertTrue(any("engine version differs" in w for w in r["warnings"]))
 
@@ -371,12 +405,104 @@ class Integration(unittest.TestCase):
         code, r, *_ = self._run([], ["--engine-version", "d3ddafb4cd75557d9fc17e2e5bcd7a6ae67aae3c"])
         eng = r["recipe"]["engine"]
         self.assertEqual(eng["reported_source"], "--engine-version")
+        self.assertEqual(eng["version_check"], "match")
         self.assertEqual(r["deviations"], [])
 
     def test_engine_version_unknown_is_null(self):
-        code, r, *_ = self._run([])
+        code, r, png, ok, out, _ = self._run([])
         self.assertIsNone(r["recipe"]["engine"]["reported_version"])
+        self.assertEqual(r["recipe"]["engine"]["version_check"], "not_comparable")
         self.assertEqual(r["deviations"], [])
+        self.assertEqual(r["warnings"], [])
+        self.assertIn("does not report its version", out)
+        self.assertIsNone(card.card_fields(r)["server_line"])
+
+    def _commit_manifest(self, t: str, version: str) -> Path:
+        m = json.loads(EXAMPLE.read_text())
+        m["engine"]["version"] = version
+        p = Path(t) / "aktor.json"
+        p.write_text(json.dumps(m))
+        return p
+
+    def test_engine_commit_against_release_is_not_comparable(self):
+        with tempfile.TemporaryDirectory() as t:
+            p = self._commit_manifest(t, "cea5baa9")
+            code, r, png, ok, out, errs = self._run(["--report-version", "basalt 0.6.2"], recipe=p)
+        self.assertEqual(code, 0)
+        self.assertTrue(png and ok)
+        eng = r["recipe"]["engine"]
+        self.assertEqual((eng["declared_version"], eng["reported_version"]), ("cea5baa9", "basalt 0.6.2"))
+        self.assertEqual(eng["version_check"], "not_comparable")
+        self.assertEqual(r["deviations"], [])
+        self.assertEqual(r["warnings"], [])
+        self.assertFalse(r["non_standard"])
+        notes = [ln for ln in out.splitlines() if "--engine-version" in ln]
+        self.assertEqual(len(notes), 1)
+        self.assertIn("not a commit", notes[0])
+        self.assertIn("--engine-version cea5baa9", notes[0])
+        self.assertNotIn("warning", errs)
+        f = card.card_fields(r)
+        self.assertNotIn("ENGINE DIFFERS", f["footer"])
+        self.assertIn("Basalt cea5baa9", f["meta"])
+        self.assertEqual(f["server_line"], "server reports basalt 0.6.2")
+        self.assertIn("server reports basalt 0.6.2", out)
+
+    def test_engine_flag_wins_over_server_report(self):
+        with tempfile.TemporaryDirectory() as t:
+            p = self._commit_manifest(t, "cea5baa9")
+            code, r, png, ok, out, _ = self._run(["--report-version", "basalt 0.6.2"], ["--engine-version", "cea5baa9"], recipe=p)
+            eng = r["recipe"]["engine"]
+            self.assertEqual((eng["reported_version"], eng["reported_source"]), ("cea5baa9", "--engine-version"))
+            self.assertEqual(eng["version_check"], "match")
+            self.assertNotIn("--engine-version", out)
+            code, r, *_ = self._run(["--report-version", "basalt 0.6.2"], ["--engine-version", "6278d542"], recipe=p)
+            self.assertEqual(r["recipe"]["engine"]["version_check"], "differs")
+            self.assertEqual(r["deviations"][0]["field"], "engine.version")
+            self.assertIn("ENGINE DIFFERS FROM RECIPE", card.card_fields(r)["footer"])
+
+    def test_engine_release_versions(self):
+        with tempfile.TemporaryDirectory() as t:
+            p = self._commit_manifest(t, "v0.11.0")
+            code, r, *_ = self._run(["--report-version", "0.11.0"], recipe=p)
+            self.assertEqual(r["recipe"]["engine"]["version_check"], "match")
+            self.assertEqual(r["deviations"], [])
+            code, r, *_ = self._run(["--report-version", "0.12.0"], recipe=p)
+            self.assertEqual(r["recipe"]["engine"]["version_check"], "differs")
+            self.assertEqual(len(r["deviations"]), 1)
+            code, r, png, ok, out, _ = self._run(["--report-version", "6278d542b1e0"], recipe=p)
+            self.assertEqual(r["recipe"]["engine"]["version_check"], "not_comparable")
+            self.assertEqual(r["deviations"], [])
+            self.assertIn("only a commit", out)
+
+    def test_schema_1_1_receipt_still_checks_and_renders(self):
+        """A 0.1.5 receipt: no version_check, a false engine deviation from commit against release."""
+        with tempfile.TemporaryDirectory() as t:
+            p = self._commit_manifest(t, "cea5baa9")
+            code, r, *_ = self._run(["--report-version", "basalt 0.6.2"], recipe=p)
+        old = json.loads(json.dumps(r))
+        old["schema_version"], old["tool"]["version"] = "1.1", "0.1.5"
+        del old["recipe"]["engine"]["version_check"]
+        old["deviations"] = [{"field": "engine.version", "declared": "cea5baa9", "reported": "basalt 0.6.2",
+                              "source": "/version"}]
+        old["warnings"] = ["engine version differs: recipe declares 'cea5baa9', server/flag reports 'basalt 0.6.2'"]
+        old.pop("integrity")
+        receipt.seal(old)
+        with tempfile.TemporaryDirectory() as t:
+            src = Path(t) / "receipt.json"
+            receipt.write(old, src)
+            code, out, _ = run_cli(["--check", str(src)])
+            self.assertEqual(code, 0)
+            self.assertIn("OK, hash matches", out)
+            code, out, _ = run_cli(["render", str(src)])
+            self.assertEqual(code, 0)
+        f = card.card_fields(old)
+        self.assertNotIn("ENGINE DIFFERS", f["footer"])
+        self.assertEqual(f["server_line"], "server reports basalt 0.6.2")
+        # a real 0.1.5 deviation (commit against another commit) keeps its warning on the card
+        old["deviations"][0]["reported"] = old["recipe"]["engine"]["reported_version"] = "6278d542"
+        f = card.card_fields(old)
+        self.assertIn("ENGINE DIFFERS FROM RECIPE", f["footer"])
+        self.assertIn("6278d542", f["meta"])
 
     def test_printed_warnings_land_in_receipt(self):
         m = json.loads(EXAMPLE.read_text())

@@ -72,6 +72,26 @@ def weights_tile(r: dict[str, Any]) -> tuple[str, str, str]:
     return "unknown", "muted", "no sha256"
 
 
+def _short(v: str) -> str:
+    """A declared engine version for the card: its commit cut to 8, else the value up to 16."""
+    from .versions import _pin, commits
+    return _pin(v)[:8] if commits(v) else v[:16]
+
+
+def engine_check(r: dict[str, Any]) -> str | None:
+    """'match', 'differs', 'not_comparable' or None. Receipts from 0.1.6 on carry
+    recipe.engine.version_check; for older ones it is worked out again from the declared and
+    reported versions (0.1.5 counted a commit against a release version as a deviation)."""
+    eng = (r.get("recipe") or {}).get("engine") or {}
+    if "version_check" in eng:
+        return eng["version_check"]
+    from .versions import compare
+    declared = eng.get("declared_version") or eng.get("version")
+    if any(d.get("field") == "engine.version" for d in r.get("deviations") or []):
+        return compare(declared, eng.get("reported_version"))
+    return "match" if declared and eng.get("reported_version") else None
+
+
 def card_fields(r: dict[str, Any]) -> dict[str, Any]:
     """Pull everything the card shows out of a sealed receipt."""
     res = r["results"]
@@ -81,10 +101,17 @@ def card_fields(r: dict[str, Any]) -> dict[str, Any]:
     model = rec.get("model") or r["server"]["model_id"]
     eng = rec.get("engine") or {}
     engine = eng.get("name")
+    check = engine_check(r)
+    eng_differs = check == "differs"
+    server_line = None
     # an engine that differs from the recipe is named on the card, not only in the receipt's warnings
-    eng_differs = any(d.get("field") == "engine.version" for d in r.get("deviations") or [])
     if engine and eng_differs and eng.get("reported_version"):
         engine = f'{engine} {str(eng["reported_version"])[:8]}'
+    elif check == "not_comparable" and eng.get("reported_version"):
+        # no warning: the declared engine, and small, what the server said about itself
+        if engine and eng.get("declared_version"):
+            engine = f'{engine} {_short(str(eng["declared_version"]))}'
+        server_line = f'server reports {str(eng["reported_version"])[:48]}'
     quant = (rec.get("quant") or {}).get("name")
     meta = "  ·  ".join(x for x in (hw["display"], model, engine, quant) if x)
     mem = res.get("peak_memory_gib")
@@ -97,6 +124,7 @@ def card_fields(r: dict[str, Any]) -> dict[str, Any]:
         "num": fmt_tps(res.get("decode_code_tok_s")),
         "plab": plab,
         "meta": meta,
+        "server_line": server_line,
         "cells": [
             (f"PREFILL, {plab}", fmt_tps(pre.get("prefill_tok_s")), "tok/s" + (" est." if est else "")),
             (f"FIRST TOKEN, {plab}", f'{pre["ttft_s"]:.2f}' if pre.get("ttft_s") is not None else "n/a", "s"),
@@ -156,7 +184,11 @@ def render(r: dict[str, Any], path: str) -> None:
     xx = gx0 + pad + tw(f["num"], F.inter(n)) + 10
     T(d, (xx, rows[0] + 330 - n * 0.37), "tok/s", F.inter(int(n * 0.37)), INK)
     T(d, (xx, rows[0] + 330), "decode", F.inter(int(n * 0.37)), INK)
-    T(d, (gx0 + pad, rows[1] - 34), f["meta"], fit_mono(f["meta"], 21, gx1 - gx0 - 2 * pad), MUTED)
+    if f["server_line"]:
+        T(d, (gx0 + pad, rows[1] - 58), f["meta"], fit_mono(f["meta"], 21, gx1 - gx0 - 2 * pad), MUTED)
+        T(d, (gx0 + pad, rows[1] - 24), f["server_line"], fit_mono(f["server_line"], 16, gx1 - gx0 - 2 * pad), MUTED)
+    else:
+        T(d, (gx0 + pad, rows[1] - 34), f["meta"], fit_mono(f["meta"], 21, gx1 - gx0 - 2 * pad), MUTED)
 
     # 02-05 small numbers
     for k, (lab, val, unit) in enumerate(f["cells"]):
@@ -211,6 +243,7 @@ def text_card(r: dict[str, Any]) -> str:
     lines = [
         f'  {f["num"]} tok/s decode',
         f'  {f["meta"]}',
+        *([f'  {f["server_line"]}'] if f["server_line"] else []),
         "",
         *[f"  {_nice(lab):<22}{val + ' ' + unit if val != 'n/a' else 'not measured'}" for lab, val, unit in f["cells"]],
         f'  {"Sanity":<22}{f["sanity"]} {"pass" if f["sanity_ok"] else "FAILED"}',

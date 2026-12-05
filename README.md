@@ -12,18 +12,18 @@ Start your server, wait until `/v1/models` answers, then run this in the recipe 
 [uv](https://docs.astral.sh/uv/) and Python 3.9+):
 
 ```bash
-uvx --from git+https://github.com/aktor-lab/aktor-verify@v0.1.5 aktor-verify --recipe ./aktor.json --yes
+uvx --from git+https://github.com/aktor-lab/aktor-verify@v0.1.6 aktor-verify --recipe ./aktor.json --yes
 ```
 
 Without uv:
 
 ```bash
 # pipx
-pipx run --spec git+https://github.com/aktor-lab/aktor-verify@v0.1.5 aktor-verify --recipe ./aktor.json --yes
+pipx run --spec git+https://github.com/aktor-lab/aktor-verify@v0.1.6 aktor-verify --recipe ./aktor.json --yes
 
 # plain venv
 python3 -m venv .aktor-verify
-.aktor-verify/bin/pip install git+https://github.com/aktor-lab/aktor-verify@v0.1.5
+.aktor-verify/bin/pip install git+https://github.com/aktor-lab/aktor-verify@v0.1.6
 .aktor-verify/bin/aktor-verify --recipe ./aktor.json --yes
 ```
 
@@ -63,7 +63,7 @@ paths or addresses; a model id that is a local path is cut to its last part.
 
 | Tile | Shows |
 |---|---|
-| 01 | decode tok/s, 1 request, code prompt (the headline number), plus hardware, model, engine, quant. When the running engine differs from the recipe's, the card names the running version and the footer says `ENGINE DIFFERS FROM RECIPE` |
+| 01 | decode tok/s, 1 request, code prompt (the headline number), plus hardware, model, engine, quant. When the running engine differs from the recipe's, the card names the running version and the footer says `ENGINE DIFFERS FROM RECIPE`. When the two can't be compared (the recipe pins a commit and the server reports only a release version, or the other way round), the card names the recipe's engine and adds a small line with what the server reports, with no warning |
 | 02, 03 | prefill tok/s and time to first token on the cold 8K prompt |
 | 04 | decode tok/s on a prose prompt |
 | 05 | peak VRAM (peak system memory on DGX Spark, peak unified memory on Apple silicon, where it is not measured yet) |
@@ -109,7 +109,9 @@ receipt and the failing check."
 --thinking on|off      send chat_template_kwargs.enable_thinking
 --gpu IDX[,IDX]        GPU index(es) serving the model (default: found from the server process,
                        then CUDA_VISIBLE_DEVICES in PCI bus order, else all GPUs with a warning)
---engine-version TEXT  engine version actually running, when the server doesn't report it
+--engine-version TEXT  engine version or commit actually running, when the server doesn't report it
+                       (or reports only a release version while the recipe pins a commit); wins over
+                       the server's report
 --weights PATH         path to the weights file the server loaded (e.g. ./models/x.basalt or
                        <model folder>/model.fitq); hashed after the run, only then the card says "verified"
 --out DIR              where the aktor-receipt-<date>-<id>/ folder goes (default: .)
@@ -158,17 +160,34 @@ hold numbers measured with this tool; a card without a measured reference simply
 A model that hides its thinking from `usage` (no `reasoning_tokens`) is counted on every generated
 token, thinking included.
 
-## receipt.json (schema 1.1)
+## receipt.json (schema 1.2)
 
 `schema_version`, `tool`, `protocol` ("AVP-1"), `timestamp_utc`, `label` ("Self-reported"),
 `handle`, `hardware` (with `gpu_selection`), `server` (with `engine_reported_version`), `recipe`
-(engine `declared_version`, `reported_version`, `reported_source`), `settings`, `results`
+(engine `declared_version`, `reported_version`, `reported_source`, `version_check`), `settings`, `results`
 (decode code and prose, prefill and time to first token at 8K, peak memory, power, raw timing
 per request), `sanity` (each check's pass or fail), `weights` (declared and measured hash,
 status), `comparison`, `expected`, `deviations`, `non_standard` with reasons, `warnings` (every
 warning printed in the terminal), `exit_code`, `submission` (empty, reserved) and `integrity`:
 SHA-256 over the canonical JSON of every other field (sorted keys, no spaces). The receipt ID is
 its first 8 characters.
+
+`recipe.engine.version_check` (new in schema 1.2, aktor-verify 0.1.6) is one of:
+
+- `"match"`: the same commit (one may be a prefix of the other) or the same release version
+  (`v0.11.0` and `0.11.0` match).
+- `"differs"`: a commit against a different commit, or a release version against a different one.
+  Only this outcome adds an `engine.version` entry to `deviations` and a warning.
+- `"not_comparable"`: one side names a commit (7 to 40 hex characters) and the other only a release
+  version, or the server reports no version at all. No deviation, no warning; the terminal prints
+  one line saying so and how to pass the running commit with `--engine-version`.
+- `null`: the recipe declares no engine version.
+
+Schema 1.1 receipts (0.1.5 and earlier) have no `version_check`. `--check` is unchanged and still
+accepts them, since the hash covers whatever fields a receipt has. `render` works the outcome out
+again from the declared and reported versions for them, so a 0.1.5 receipt whose only deviation was a
+commit against a release version is drawn without `ENGINE DIFFERS FROM RECIPE`; the sealed
+`deviations` and `warnings` in that receipt stay as they were written.
 
 ## Development
 
