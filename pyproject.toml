@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aktor-verify"
+version = "0.1.4"
+description = "One-command, offline speed receipt for local LLM servers (protocol AVP-1): receipt.json plus a receipt.png card."
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = ["pillow>=9.2"]
+authors = [{ name = "Aktor Lab" }]
+license = { text = "MIT" }
+keywords = ["llm", "benchmark", "local-ai", "openai-compatible", "receipt"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Environment :: Console",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+
+[project.urls]
+Homepage = "https://github.com/aktor-lab/aktor-verify"
+
+[project.scripts]
+aktor-verify = "aktor_verify.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+aktor_verify = ["fonts/*"]

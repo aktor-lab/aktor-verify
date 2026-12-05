@@ -1,0 +1,187 @@
+# aktor-verify
+
+One command that measures a local OpenAI-compatible LLM server and writes a receipt:
+`receipt.json` (SHA-256 sealed) and a `receipt.png` card. About 1 to 2 minutes, fully local and
+offline. Nothing is uploaded.
+
+<img src="docs/sample-card.png" alt="Sample receipt card: RTX 5090, Qwen4-35B-A3B on Basalt, 521 tok/s decode" width="420">
+
+## Run it
+
+Start your server, wait until `/v1/models` answers, then run this in the recipe folder (it needs
+[uv](https://docs.astral.sh/uv/) and Python 3.9+):
+
+```bash
+uvx --from git+https://github.com/aktor-lab/aktor-verify@v0.1.4 aktor-verify --recipe ./aktor.json --yes
+```
+
+Without uv:
+
+```bash
+# pipx
+pipx run --spec git+https://github.com/aktor-lab/aktor-verify@v0.1.4 aktor-verify --recipe ./aktor.json --yes
+
+# plain venv
+python3 -m venv .aktor-verify
+.aktor-verify/bin/pip install git+https://github.com/aktor-lab/aktor-verify@v0.1.4
+.aktor-verify/bin/aktor-verify --recipe ./aktor.json --yes
+```
+
+To also check the weights, pass the path of the file the server loaded, for example
+`--weights ./models/Qwen4-35B-A3B-NVFP4.basalt` (Basalt) or
+`--weights ./Qwen4-35B-A3B-FITQ-4.00bpw/model.fitq` (TensorFold FITQ). Hashing a 40 GB file takes
+a minute or two after the measurement.
+
+Without `--url` it looks for a server on the usual local ports
+(8080, 8000, 30000, 1234, 11434, 10240, 5000, 8001). An API key, if the server needs one,
+comes from `AKTOR_API_KEY` or `OPENAI_API_KEY`. The only dependency is Pillow, for the card.
+
+The result lands in `./aktor-receipt-<date>-<id>/` with `receipt.json` and `receipt.png`. The same
+card is also printed as text in the terminal.
+
+## What one run does (protocol AVP-1)
+
+| Step | What |
+|---|---|
+| Detect | GPU, VRAM, driver, CPU, OS, Apple chip; model id from the server; which GPUs serve the model |
+| Warm-up | one short request, not counted |
+| Decode | 1 request, greedy, 256 tokens (128 on boxes under 30 tok/s), code and prose separately: one discarded run each, then median of 3 |
+| Prefill | 8K prompt with a random prefix (no prompt-cache hit) after one warm-up prefill of the same length: time to first token and prefill tok/s, median of 2 |
+| Sanity | 8 exact-answer prompts: arithmetic, fixed JSON, copy a plain sentence, stops by itself, no loop |
+| Sampling | peak memory and power draw in the background (NVIDIA via nvidia-smi; DGX Spark system memory, and its nvidia-smi power is marked `partial`, a partial GB10 sensor, not system power; Mac "not measured") |
+| Weights | with `--weights PATH`, the weights file at PATH is hashed after the run and compared with the recipe |
+
+Token counts come from the server's `usage` field. Without it, counts are estimated from text
+length and the receipt says so (`token_counts: "estimated"`, `non_standard: true`). If the
+server's context is shorter than 8K, the prefill prompt shrinks to fit and the card says so
+(for example `PREFILL, 7K`).
+
+Clock settings are never read, printed or stored. The receipt holds no hostname, username,
+paths or addresses; a model id that is a local path is cut to its last part.
+
+## The card
+
+| Tile | Shows |
+|---|---|
+| 01 | decode tok/s, 1 request, code prompt (the headline number), plus hardware, model, engine, quant |
+| 02, 03 | prefill tok/s and time to first token on the cold 8K prompt |
+| 04 | decode tok/s on a prose prompt |
+| 05 | peak VRAM (peak system memory on DGX Spark) |
+| 06 | sanity checks passed, `8/8` |
+| 07 | weights: `verified` (yellow) when `--weights` hashed the file and it matches a hash the recipe accepts, `declared` (grey) when only the recipe's hash is known, `unknown` without any hash, `mismatch` (red) when the hash differs. The first 8 hex characters of the hash stand below |
+| 08 | comparison with the recipe's reference, or the protocol line |
+
+The footer carries the receipt ID (first 8 characters of the receipt's SHA-256), the protocol,
+the label "Self-reported" and the date. A run that broke the protocol says `NON-STANDARD`.
+
+Redraw a card from an existing receipt (no server, no measuring; a modified receipt is refused):
+
+```bash
+aktor-verify render ./aktor-receipt-2026-12-05-341d8817/receipt.json [--out card.png]
+```
+
+## What "Self-reported" means
+
+The person who ran the command produced the receipt on their own machine. Aktor Lab did not
+watch the run. The SHA-256 seal proves that `receipt.json` was not edited after the run
+(`aktor-verify --check receipt.json`); it does not prove the hardware, the server or the
+numbers. A `verified` weights tile means the file that was hashed matches the recipe's
+published hash, not that the server loaded that file. Treat a receipt like a screenshot with a
+checksum: good for comparing your setup with a recipe, not an independent benchmark.
+
+## Exit codes
+
+`0` all good · `2` sanity failed · `3` below the recipe's expected range · `1` tool error.
+
+For coding agents: "When /v1/models answers, run the aktor-verify command from the README.
+Exit 0: report success and show receipt.png. Exit 2 or 3: do not report success; show the
+receipt and the failing check."
+
+## Options
+
+```
+--url URL              server base URL (default: autodetect on localhost)
+--model ID             model id on the server (default: the only one served, else the one
+                       matching the manifest's model_id or model_aliases)
+--recipe FILE          the recipe's aktor.json manifest
+--handle NAME          your handle, stored in the receipt (optional)
+--hardware TEXT        hardware label when it can't be detected (remote server)
+--thinking on|off      send chat_template_kwargs.enable_thinking
+--gpu IDX[,IDX]        GPU index(es) serving the model (default: found from the server process,
+                       then CUDA_VISIBLE_DEVICES in PCI bus order, else all GPUs with a warning)
+--engine-version TEXT  engine version actually running, when the server doesn't report it
+--weights PATH         path to the weights file the server loaded (e.g. ./models/x.basalt or
+                       <model folder>/model.fitq); hashed after the run, only then the card says "verified"
+--out DIR              where the aktor-receipt-<date>-<id>/ folder goes (default: .)
+--no-card              skip receipt.png (the terminal text card is always printed)
+--check FILE           verify a receipt's SHA-256 and exit
+render FILE [--out]    redraw receipt.png from an existing receipt.json
+```
+
+## The recipe manifest (`aktor.json`)
+
+Declares what the API can't tell reliably. See [`examples/`](examples/).
+
+```json
+{
+  "aktor_manifest": 1,
+  "recipe": "Qwen4-Basalt-NVFP4",
+  "recipe_commit": "40f30766",
+  "tool_version": ">=0.1.4,<0.2",
+  "model": "Qwen4-35B-A3B",
+  "model_aliases": ["Qwen4-35B-A3B", "Qwen4-35B-A3B-NVFP4", "RadixArk--Qwen4-35B-A3B-NVFP4"],
+  "engine": {"name": "Basalt", "version": "d3ddafb4"},
+  "quant": {"name": "NVFP4", "bpw": 4.5},
+  "weights_sha256": ["40f7b2c0449eef1bc0d4002776a88d307df57a3ed9e11b0bddf198e9a153dee9",
+                     "1352133c16477d26e690421ec57fecb3e5a9423b1348fe4e3b1a36448e41d625"],
+  "thinking": "on",
+  "request": {},
+  "variants": [{"match": "GB10", "engine": {"name": "Basalt", "version": "cea5baa9"}}],
+  "expected": [{"match": "RTX 5090", "decode_tok_s_min": 387.9, "decode_prose_tok_s_min": 480.3,
+                "prefill_tok_s_min": 14504}],
+  "reference": [{"match": "RTX 5090", "label": "RTX 5090", "decode_tok_s": 484.93,
+                 "decode_prose_tok_s": 600.44, "prefill_tok_s": 18130}]
+}
+```
+
+`model_id` is optional: with one served model, that model is measured; with several, the
+served id matching `model_id` or one of `model_aliases` is picked, and without a match the run
+stops and asks for `--model`. `weights_sha256` is one hash or a list of accepted hashes (for example two official packs of the
+same recipe); `--weights` reports `verified` when the file matches any of them. `match` is a
+case-insensitive substring of the detected hardware name; the first matching variant overrides
+engine, weights or request. `request` is merged into every chat request (for
+example `{"chat_template_kwargs": {"enable_thinking": false}}`); `thinking` is the label the
+receipt records for it. `expected` drives exit code 3: the run is below range when code decode,
+prose decode or 8K prefill falls under `decode_tok_s_min`, `decode_prose_tok_s_min` or
+`prefill_tok_s_min`. `reference` feeds the card's comparison line (code decode). Both should only
+hold numbers measured with this tool; a card without a measured reference simply has no entry.
+A model that hides its thinking from `usage` (no `reasoning_tokens`) is counted on every generated
+token, thinking included.
+
+## receipt.json (schema 1.1)
+
+`schema_version`, `tool`, `protocol` ("AVP-1"), `timestamp_utc`, `label` ("Self-reported"),
+`handle`, `hardware` (with `gpu_selection`), `server` (with `engine_reported_version`), `recipe`
+(engine `declared_version`, `reported_version`, `reported_source`), `settings`, `results`
+(decode code and prose, prefill and time to first token at 8K, peak memory, power, raw timing
+per request), `sanity` (each check's pass or fail), `weights` (declared and measured hash,
+status), `comparison`, `expected`, `deviations`, `non_standard` with reasons, `warnings` (every
+warning printed in the terminal), `exit_code`, `submission` (empty, reserved) and `integrity`:
+SHA-256 over the canonical JSON of every other field (sorted keys, no spaces). The receipt ID is
+its first 8 characters.
+
+## Development
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -e .
+.venv/bin/python -m unittest discover -s tests -v   # full AVP-1 passes against a stub server
+python3 tests/stub_server.py --port 18080            # OpenAI-compatible stub for manual runs
+```
+
+Measuring uses only the Python standard library; Pillow draws the card. If the card fails,
+the JSON and the terminal card still come out; the run never fails because of the picture.
+
+## License
+
+MIT, see [`LICENSE`](LICENSE). Fonts: Inter and JetBrains Mono, SIL Open Font License 1.1
+([`src/aktor_verify/fonts/OFL.txt`](src/aktor_verify/fonts/OFL.txt)).

@@ -1,0 +1,53 @@
+{
+  "aktor_manifest": 1,
+  "recipe": "Qwen4-TensorFold-FITQ 4.00 bpw",
+  "recipe_commit": "da82ab3e",
+  "tool_version": ">=0.1.4,<0.2",
+  "model": "Qwen4-35B-A3B",
+  "model_aliases": [
+    "qwen4-fitq-4p0",
+    "Qwen4-35B-A3B-FITQ-4.00",
+    "Qwen4-35B-A3B",
+    "Qwen4-35B-A3B-FITQ-4.00bpw",
+    "Qwen4-35B-A3B-fitq-4p0-r4096",
+    "Qwen4-35B-A3B-fitq-4p0",
+    "Qwen4-35B-A3B-fitq-4p00-r4096",
+    "Qwen4-35B-A3B-fitq-4p00"
+  ],
+  "engine": {
+    "name": "TensorFold",
+    "version": "dd2cfe0a"
+  },
+  "quant": {
+    "name": "FITQ",
+    "bpw": 4.0
+  },
+  "weights_sha256": "4067a98084a28a04bd5837f5b3384c4801297e12c8531ac223e850e24832be2a",
+  "thinking": "off",
+  "request": {
+    "chat_template_kwargs": {
+      "enable_thinking": false
+    }
+  },
+  "variants": [],
+  "expected": [
+    {
+      "match": "GB10",
+      "decode_tok_s_min": 65.5,
+      "decode_prose_tok_s_min": 53.8,
+      "prefill_tok_s_min": 2286
+    }
+  ],
+  "reference": [
+    {
+      "match": "GB10",
+      "label": "DGX Spark",
+      "decode_tok_s": 81.98,
+      "decode_prose_tok_s": 67.25,
+      "prefill_tok_s": 2858,
+      "ttft_s": 2.87,
+      "measured_engine": "dd2cfe0a",
+      "tool": "aktor-verify 0.1.4"
+    }
+  ]
+}
