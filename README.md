@@ -2,6 +2,7 @@
   <a href="https://aktorlab.com"><img src="https://img.shields.io/badge/aktorlab.com-0A0A0C?style=for-the-badge" alt="aktorlab.com" /></a>
   <a href="https://github.com/aktor-lab"><img src="https://img.shields.io/badge/GitHub-aktor--lab-FF4D00?style=for-the-badge&logo=github&logoColor=white" alt="GitHub aktor-lab" /></a>
   <a href="https://huggingface.co/aktor-lab"><img src="https://img.shields.io/badge/Hugging_Face-Open_Weights-0A0A0C?style=for-the-badge&logo=huggingface&logoColor=white" alt="Hugging Face" /></a>
+  <a href="https://x.com/AktorLab"><img src="https://img.shields.io/badge/@AktorLab-F4F4F6?style=for-the-badge&logo=x&logoColor=0A0A0C" alt="@AktorLab" /></a>
   <a href="https://x.com/lasse_ai"><img src="https://img.shields.io/badge/@lasse__ai-F4F4F6?style=for-the-badge&logo=x&logoColor=0A0A0C" alt="@lasse_ai" /></a>
   <a href="https://x.com/niklaslenz_ai"><img src="https://img.shields.io/badge/@niklaslenz__ai-F4F4F6?style=for-the-badge&logo=x&logoColor=0A0A0C" alt="@niklaslenz_ai" /></a>
 </div>
