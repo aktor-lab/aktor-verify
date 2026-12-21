@@ -1,7 +1,8 @@
-"""receipt.png: Aktor Lab card, Swiss hairline grid, yellow accent.
+"""receipt.png: Aktor Lab card in the Polar Studio look (brand kit, post design of 14 Dec 2026).
 
-Pillow, 4:5, 1080x1350 logical at 2x. Inter and JetBrains Mono are bundled (SIL OFL 1.1).
-Never shows a clock or frequency field.
+Pillow, 4:5, 1080x1350 logical at 2x. Light ground, white tiles with a hairline border, one accent
+(Signal Orange). Space Grotesk (display), Inter (body) and JetBrains Mono (labels) are bundled
+(SIL OFL 1.1), and so is the faceted A mark. Never shows a clock or frequency field.
 """
 from __future__ import annotations
 
@@ -10,16 +11,20 @@ from typing import Any
 
 S = 2
 W, H = 1080, 1350
-GROUND = (5, 5, 6)
-GRID = (80, 82, 86)
-INK = (242, 243, 244)
-MUTED = (163, 168, 174)
-YELLOW = (255, 210, 63)
-FAIL = (255, 91, 91)
+# Polar Studio tokens (brand kit BRAND.md; muted ink as in the post design)
+GROUND = (244, 244, 246)    # #F4F4F6 canvas
+SURFACE = (255, 255, 255)   # #FFFFFF tile
+BORDER = (228, 229, 233)    # #E4E5E9 tile border
+HAIR = (209, 211, 217)      # #D1D3D9
+INK = (10, 10, 12)          # #0A0A0C
+INK2 = (74, 77, 85)         # #4A4D55
+MUTED = (118, 122, 132)     # #767A84
+ACCENT = (255, 77, 0)       # #FF4D00 Signal Orange, the only accent
+FAIL = (196, 22, 28)        # not in the brand kit: a failed check must not look like a pass
 
 
-def _font_path(name: str) -> str:
-    return str(resources.files("aktor_verify") / "fonts" / name)
+def _res_path(folder: str, name: str) -> str:
+    return str(resources.files("aktor_verify") / folder / name)
 
 
 class _Fonts:
@@ -28,10 +33,18 @@ class _Fonts:
         self.IF = ImageFont
         self.cache: dict[Any, Any] = {}
 
-    def inter(self, size: float, wght: int = 900):
+    def grotesk(self, size: float, bold: bool = True):
+        """Space Grotesk Bold (numbers, headline) or Medium."""
+        k = ("g", int(size), bold)
+        if k not in self.cache:
+            name = "SpaceGrotesk-Bold.ttf" if bold else "SpaceGrotesk-Medium.ttf"
+            self.cache[k] = self.IF.truetype(_res_path("fonts", name), int(size * S))
+        return self.cache[k]
+
+    def inter(self, size: float, wght: int = 600):
         k = ("i", int(size), wght)
         if k not in self.cache:
-            f = self.IF.truetype(_font_path("Inter-var.ttf"), int(size * S))
+            f = self.IF.truetype(_res_path("fonts", "Inter-var.ttf"), int(size * S))
             try:
                 f.set_variation_by_axes([wght])
             except Exception:
@@ -42,7 +55,7 @@ class _Fonts:
     def mono(self, size: float):
         k = ("m", int(size))
         if k not in self.cache:
-            self.cache[k] = self.IF.truetype(_font_path("JetBrainsMono-500.ttf"), int(size * S))
+            self.cache[k] = self.IF.truetype(_res_path("fonts", "JetBrainsMono-500.ttf"), int(size * S))
         return self.cache[k]
 
 
@@ -57,8 +70,8 @@ def fmt_tps(v: float | None) -> str:
 
 
 def weights_tile(r: dict[str, Any]) -> tuple[str, str, str]:
-    """(word, colour key, small line) for tile 07. verified = yellow, declared/unknown = grey,
-    mismatch = red. Receipts before schema 1.1 only carry recipe.weights_sha256 (declared)."""
+    """(word, colour key, small line) for tile 07. verified = "yellow" (the key is old; drawn in the
+    accent orange), declared/unknown = grey, mismatch = red. Receipts before schema 1.1 only carry recipe.weights_sha256 (declared)."""
     wb = r.get("weights") or {}
     st = wb.get("status") or ""
     declared = wb.get("sha256_declared") or (r.get("recipe") or {}).get("weights_sha256")
@@ -145,7 +158,7 @@ def card_fields(r: dict[str, Any]) -> dict[str, Any]:
 
 
 def render(r: dict[str, Any], path: str) -> None:
-    from PIL import Image, ImageDraw
+    from PIL import Image, ImageDraw, ImageFilter
     F = _Fonts()
     f = card_fields(r)
     im = Image.new("RGBA", (W * S, H * S), GROUND + (255,))
@@ -156,78 +169,124 @@ def render(r: dict[str, Any], path: str) -> None:
     def T(d, xy, s, font, fill, anchor="ls"):
         d.text((_p(xy[0]), _p(xy[1])), s, font=font, fill=fill, anchor=anchor)
 
+    def track(d, xy, s, font, fill, em):
+        """Text with letter spacing (Pillow has none): `em` is in units of the font size."""
+        x = xy[0]
+        for ch in s:
+            T(d, (x, xy[1]), ch, font, fill)
+            x += tw(ch, font) + em * font.size / S
+
+    def tracked_w(s: str, font, em: float) -> float:
+        return sum(tw(ch, font) for ch in s) + em * font.size / S * len(s)
+
     def fit_mono(s: str, size: float, width: float):
         while size > 12 and tw(s, F.mono(size)) > width:
             size -= 1
         return F.mono(size)
 
-    m = 48
+    m = 56
     gx0, gx1 = m, W - m
-    rows = [48, 470, 700, 930, 1160, 1262]
-    cols = [gx0, (gx0 + gx1) / 2, gx1]
-    pad = 28
-    d = ImageDraw.Draw(im)
-    for y in rows:
-        d.line([(_p(gx0), _p(y)), (_p(gx1), _p(y))], fill=GRID, width=_p(1))
-    for x in cols:
-        y0 = rows[1] if x == cols[1] else rows[0]
-        y1 = rows[4] if x == cols[1] else rows[-1]
-        d.line([(_p(x), _p(y0)), (_p(x), _p(y1))], fill=GRID, width=_p(1))
+    gap = 20
+    colw = (gx1 - gx0 - gap) / 2
+    cols = [gx0, gx0 + colw + gap]
+    hero = (100, 370)
+    row_h = 190
+    rows = [hero[0] + hero[1] + gap + k * (row_h + gap) for k in range(3)]
+    t08 = (rows[2] + row_h + gap, 110)
+    pad = 34
 
-    # 01 headline
-    T(d, (gx0 + pad, rows[0] + 52), "01  DECODE, 1 REQUEST", F.mono(19), MUTED)
-    T(d, (gx1 - pad, rows[0] + 52), "AKTOR-VERIFY", F.mono(19), MUTED, "rs")
-    n = 300
-    while n > 80 and tw(f["num"], F.inter(n)) + 20 + tw("decode", F.inter(n * 0.37)) > gx1 - gx0 - 2 * pad:
+    tiles = [(gx0, hero[0], gx1 - gx0, hero[1])]
+    for k in range(6):
+        tiles.append((cols[k % 2], rows[k // 2], colw, row_h))
+    tiles.append((gx0, t08[0], gx1 - gx0, t08[1]))
+    # soft shadow under every tile, drawn once
+    sh = Image.new("L", (W * S, H * S), 0)
+    sd = ImageDraw.Draw(sh)
+    for x, y, w, h in tiles:
+        sd.rounded_rectangle([_p(x), _p(y + 10), _p(x + w), _p(y + h + 10)], radius=_p(22), fill=22)
+    sh = sh.filter(ImageFilter.GaussianBlur(_p(14)))
+    im.paste(Image.new("RGBA", im.size, INK + (255,)), (0, 0), sh)
+    d = ImageDraw.Draw(im)
+    for x, y, w, h in tiles:
+        d.rounded_rectangle([_p(x), _p(y), _p(x + w), _p(y + h)], radius=_p(22), fill=SURFACE,
+                            outline=BORDER, width=_p(1))
+
+    def tick(x, y, colour):
+        d.rectangle([_p(x + pad), _p(y), _p(x + pad + 46), _p(y + 5) - 1], fill=colour)
+
+    # eyebrow: orange square, uppercase mono
+    d.rectangle([_p(m), _p(55), _p(m + 18) - 1, _p(73) - 1], fill=ACCENT)
+    track(d, (m + 34, 72), "AKTOR-LAB // AKTOR-VERIFY", F.mono(21), INK, 0.1)
+
+    # 01 headline number
+    x, y, w, h = tiles[0]
+    tick(x, y, ACCENT)
+    track(d, (x + pad, y + 56), "01  DECODE, 1 REQUEST", F.mono(19), MUTED, 0.06)
+    n = 250
+    while n > 80 and tw(f["num"], F.grotesk(n)) + 24 + tw("decode", F.grotesk(n * 0.3)) > w - 2 * pad:
         n -= 6
-    T(d, (gx0 + pad - 10, rows[0] + 330), f["num"], F.inter(n), YELLOW)
-    xx = gx0 + pad + tw(f["num"], F.inter(n)) + 10
-    T(d, (xx, rows[0] + 330 - n * 0.37), "tok/s", F.inter(int(n * 0.37)), INK)
-    T(d, (xx, rows[0] + 330), "decode", F.inter(int(n * 0.37)), INK)
+    base = y + 270
+    T(d, (x + pad - 8, base), f["num"], F.grotesk(n), ACCENT)
+    xx = x + pad - 8 + tw(f["num"], F.grotesk(n)) + 24
+    T(d, (xx, base - n * 0.36), "tok/s", F.grotesk(int(n * 0.3)), INK)
+    T(d, (xx, base), "decode", F.grotesk(int(n * 0.3)), INK)
     if f["server_line"]:
-        T(d, (gx0 + pad, rows[1] - 58), f["meta"], fit_mono(f["meta"], 21, gx1 - gx0 - 2 * pad), MUTED)
-        T(d, (gx0 + pad, rows[1] - 24), f["server_line"], fit_mono(f["server_line"], 16, gx1 - gx0 - 2 * pad), MUTED)
+        T(d, (x + pad, y + h - 56), f["meta"], fit_mono(f["meta"], 21, w - 2 * pad), INK2)
+        T(d, (x + pad, y + h - 28), f["server_line"], fit_mono(f["server_line"], 16, w - 2 * pad), MUTED)
     else:
-        T(d, (gx0 + pad, rows[1] - 34), f["meta"], fit_mono(f["meta"], 21, gx1 - gx0 - 2 * pad), MUTED)
+        T(d, (x + pad, y + h - 36), f["meta"], fit_mono(f["meta"], 21, w - 2 * pad), INK2)
 
     # 02-05 small numbers
     for k, (lab, val, unit) in enumerate(f["cells"]):
-        x, y = cols[k % 2], rows[1 + k // 2]
-        T(d, (x + pad, y + 50), f"{k + 2:02d}  {lab}", F.mono(19), MUTED)
-        vf = F.inter(84, 800)
-        while tw(val, vf) + tw(unit, F.mono(24)) + 12 > (cols[1] - cols[0]) - 2 * pad and vf.size > 40 * S:
-            vf = F.inter(vf.size / S - 4, 800)
-        T(d, (x + pad, y + 190), val, vf, INK)
-        T(d, (x + pad + tw(val, vf) + 10, y + 190), unit, F.mono(24), MUTED)
+        x, y, w, h = tiles[1 + k]
+        tick(x, y, INK)
+        track(d, (x + pad, y + 56), f"{k + 2:02d}  {lab}", F.mono(19), MUTED, 0.06)
+        vf = F.grotesk(84)
+        while tw(val, vf) + tw(unit, F.mono(24)) + 12 > w - 2 * pad and vf.size > 40 * S:
+            vf = F.grotesk(vf.size / S - 4)
+        T(d, (x + pad, y + 148), val, vf, INK)
+        T(d, (x + pad + tw(val, vf) + 10, y + 148), unit, F.mono(24), MUTED)
 
     # 06 sanity, 07 weights check
-    x, y = cols[0], rows[3]
-    T(d, (x + pad, y + 50), "06  SANITY", F.mono(19), MUTED)
-    T(d, (x + pad, y + 190), f["sanity"], F.inter(84, 800), YELLOW if f["sanity_ok"] else FAIL)
-    T(d, (x + pad + tw(f["sanity"], F.inter(84, 800)) + 10, y + 190), "pass" if f["sanity_ok"] else "FAILED",
+    x, y, w, h = tiles[5]
+    tick(x, y, ACCENT if f["sanity_ok"] else FAIL)
+    track(d, (x + pad, y + 56), "06  SANITY", F.mono(19), MUTED, 0.06)
+    T(d, (x + pad, y + 148), f["sanity"], F.grotesk(84), ACCENT if f["sanity_ok"] else FAIL)
+    T(d, (x + pad + tw(f["sanity"], F.grotesk(84)) + 10, y + 148), "pass" if f["sanity_ok"] else "FAILED",
       F.mono(24), MUTED if f["sanity_ok"] else FAIL)
-    x = cols[1]
+    x, y, w, h = tiles[6]
     word, ck, small = f["weights"]
-    T(d, (x + pad, y + 50), "07  WEIGHTS", F.mono(19), MUTED)
-    T(d, (x + pad, y + 172), word, F.inter(84, 800), {"yellow": YELLOW, "fail": FAIL}.get(ck, MUTED))
-    T(d, (x + pad, y + 212), small, F.mono(22), MUTED)
+    wcol = {"yellow": ACCENT, "fail": FAIL}.get(ck, MUTED)  # "yellow" is the old key for "verified"
+    tick(x, y, wcol if ck != "muted" else INK)
+    track(d, (x + pad, y + 56), "07  WEIGHTS", F.mono(19), MUTED, 0.06)
+    wf = F.grotesk(76)
+    while tw(word, wf) > w - 2 * pad and wf.size > 40 * S:
+        wf = F.grotesk(wf.size / S - 4)
+    T(d, (x + pad, y + 134), word, wf, wcol)
+    T(d, (x + pad, y + 170), small, F.mono(22), MUTED)
 
     # 08 comparison (or protocol line)
-    y = rows[4]
+    x, y, w, h = tiles[7]
+    tick(x, y, INK)
     if f["compare"]:
-        T(d, (gx0 + pad, y + 52), "08  COMPARISON", F.mono(19), MUTED)
-        cf = F.inter(32, 700)
-        while tw(f["compare"], cf) > gx1 - gx0 - 2 * pad and cf.size > 18 * S:
-            cf = F.inter(cf.size / S - 1, 700)
-        T(d, (gx0 + pad, y + 96), f["compare"], cf, INK)
+        track(d, (x + pad, y + 52), "08  COMPARISON", F.mono(19), MUTED, 0.06)
+        line, lab_font = f["compare"], 32
     else:
-        T(d, (gx0 + pad, y + 52), "08  PROTOCOL", F.mono(19), MUTED)
-        T(d, (gx0 + pad, y + 96), f'AVP-1: greedy, median of 3, cold {f["plab"]} prompt, 8 sanity checks',
-          F.inter(28, 700), INK)
+        track(d, (x + pad, y + 52), "08  PROTOCOL", F.mono(19), MUTED, 0.06)
+        line, lab_font = f'AVP-1: greedy, median of 3, cold {f["plab"]} prompt, 8 sanity checks', 28
+    cf = F.inter(lab_font, 600)
+    while tw(line, cf) > w - 2 * pad and cf.size > 18 * S:
+        cf = F.inter(cf.size / S - 1, 600)
+    T(d, (x + pad, y + 92), line, cf, INK)
 
-    # footer
-    T(d, (gx0, rows[5] + 52), "@AktorLab", F.inter(26, 800), INK)
-    T(d, (gx1, rows[5] + 52), f["footer"], fit_mono(f["footer"], 20, gx1 - gx0 - 220), MUTED, "rs")
+    # footer: the A mark, @AktorLab, receipt line
+    lx, ly, ls = gx0, 1252, 56
+    logo = Image.open(_res_path("assets", "logo-a.png")).convert("RGBA").resize((_p(ls), _p(ls)), Image.LANCZOS)
+    mask = Image.new("L", logo.size, 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, logo.size[0] - 1, logo.size[1] - 1], radius=_p(12), fill=255)
+    im.paste(logo, (_p(lx), _p(ly)), mask)
+    T(d, (lx + ls + 16, ly + 37), "@AktorLab", F.grotesk(28), INK)
+    T(d, (gx1, ly + 36), f["footer"], fit_mono(f["footer"], 20, gx1 - gx0 - 260), MUTED, "rs")
     im.convert("RGB").save(path, optimize=True)
 
 
@@ -241,6 +300,8 @@ def text_card(r: dict[str, Any]) -> str:
     """Terminal fallback, always printed."""
     f = card_fields(r)
     lines = [
+        "  AKTOR-LAB // AKTOR-VERIFY",
+        "",
         f'  {f["num"]} tok/s decode',
         f'  {f["meta"]}',
         *([f'  {f["server_line"]}'] if f["server_line"] else []),

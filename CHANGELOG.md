@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.1.7
+
+Card and docs in the current Aktor Lab look (brand kit "Polar Studio" and the post design of 14 Dec
+2026). Measuring (AVP-1), the receipt schema (1.2) and the SHA-256 seal are unchanged: a 0.1.6
+receipt renders with 0.1.7 and `--check` accepts it as before.
+
+- Card (`receipt.png`): light Polar Studio look instead of the black card. Ground `#F4F4F6`, white
+  tiles with a hairline border, ink `#0A0A0C`, one accent, Signal Orange `#FF4D00` (it replaces the
+  yellow: headline number, passing sanity, `verified` weights). Space Grotesk for numbers, Inter for
+  the comparison line, JetBrains Mono for labels; the footer shows the Aktor Lab A mark next to
+  `@AktorLab`. A failed check is drawn in a dark red so it can't be mistaken for a pass. Same size
+  (1080 x 1350 at 2x), same eight tiles, same content and the same footer line.
+- Terminal card: first line `AKTOR-LAB // AKTOR-VERIFY`, as on the card. Everything else is unchanged.
+- README follows the Aktor Lab README standard: hero banner and links strip, a short introduction,
+  Quick Start, credits, and a tail for coding agents. The long reference (card tiles, protocol
+  details, all options, manifest, schema, release notes) moved to `docs/SCHEMA.md` word for word.
+- New sample card in `docs/sample-card.png`, drawn from a real receipt that is now in
+  `examples/` (RTX 5090, Qwen4-35B-A3B, TensorFold FITQ 5.00 bpw, aktor-verify 0.1.5, seal checked).
+- Credits: Niklas Lenz (Nipale-ai) and Lasse (Maxrio9) in `pyproject.toml`, `LICENSE` and README.
+  Fonts: Space Grotesk added (SIL OFL 1.1, notice included).
+- Recipe manifests with `"tool_version": ">=0.1.5,<0.2"` accept 0.1.7.
+
 ## 0.1.6
 
 Fix: a recipe that pins the engine by commit (for example Basalt `cea5baa9`) against a server that

@@ -57,10 +57,21 @@ class Unit(unittest.TestCase):
     def test_version_spec(self):
         self.assertTrue(manifest.version_ok(">=0.1,<0.2", "0.1.0"))
         self.assertFalse(manifest.version_ok(">=0.2", "0.1.0"))
-        self.assertEqual(__version__, "0.1.6")
+        self.assertEqual(__version__, "0.1.7")
         self.assertTrue(manifest.version_ok(">=0.1.5,<0.2", __version__))
         for f in sorted(EXAMPLE.parent.glob("*.aktor.json")):
             self.assertTrue(manifest.version_ok(json.loads(f.read_text())["tool_version"]), f.name)
+
+    def test_example_receipt_seal_and_card(self):
+        """The real receipt in examples/ (behind docs/sample-card.png) keeps its seal and draws a card."""
+        from PIL import Image
+        f = next(EXAMPLE.parent.glob("receipt-*.json"))
+        r = json.loads(f.read_text())
+        self.assertTrue(receipt.check(f)[0])
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "card.png"
+            card.render(r, str(out))
+            self.assertEqual(Image.open(out).size, (card.W * card.S, card.H * card.S))
 
     def test_engine_version_check_outcomes(self):
         full = "d3ddafb4cd75557d9fc17e2e5bcd7a6ae67aae3c"
