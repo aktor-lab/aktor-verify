@@ -6,7 +6,8 @@ Card and docs in the current Aktor Lab look (brand kit "Polar Studio" and the po
 2026). Measuring (AVP-1), the receipt schema (1.2) and the SHA-256 seal are unchanged: a 0.1.6
 receipt renders with 0.1.7 and `--check` accepts it as before.
 
-- Card (`receipt.png`): light Polar Studio look instead of the black card. Ground `#F4F4F6`, white
+- Card (`receipt.png`): light Polar Studio look instead of the black card. Ground `#F4F4F6` with the
+  low-poly facet pattern of aktorlab.com (same grid, tones and edge opacity, static), white
   tiles with a hairline border, ink `#0A0A0C`, one accent, Signal Orange `#FF4D00` (it replaces the
   yellow: headline number, passing sanity, `verified` weights). Space Grotesk for numbers, Inter for
   the comparison line, JetBrains Mono for labels; the footer shows the Aktor Lab A mark next to

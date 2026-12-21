@@ -25,7 +25,8 @@ One command that measures a local OpenAI-compatible LLM server and writes a rece
   <img src="docs/sample-card.png" alt="Sample receipt card: RTX 5090, Qwen4-35B-A3B on TensorFold FITQ, 293 tok/s decode" width="420" />
 </p>
 
-## Quick Start
+<a id="quick-start"></a>
+## Run it
 
 Start your server, wait until `/v1/models` answers, then run this in the recipe folder (needs [uv](https://docs.astral.sh/uv/) and Python 3.9+):
 

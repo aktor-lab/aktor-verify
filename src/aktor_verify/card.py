@@ -1,4 +1,5 @@
-"""receipt.png: Aktor Lab card in the Polar Studio look (brand kit, post design of 14 Dec 2026).
+"""receipt.png: Aktor Lab card in the Polar Studio look (brand kit, post design of 14 Dec 2026)
+with the low-poly facet ground of aktorlab.com.
 
 Pillow, 4:5, 1080x1350 logical at 2x. Light ground, white tiles with a hairline border, one accent
 (Signal Orange). Space Grotesk (display), Inter (body) and JetBrains Mono (labels) are bundled
@@ -57,6 +58,52 @@ class _Fonts:
         if k not in self.cache:
             self.cache[k] = self.IF.truetype(_res_path("fonts", "JetBrainsMono-500.ttf"), int(size * S))
         return self.cache[k]
+
+
+def _i32(v: int) -> int:
+    v &= 0xFFFFFFFF
+    return v - (1 << 32) if v & 0x80000000 else v
+
+
+def _facet_hash(i: int, j: int, n: int) -> float:
+    """The site's hash (aktorlab.com, polar-stage.js) with its 32-bit integer arithmetic."""
+    h = _i32(i * 374761393 + j * 668265263 + n * 1442695041)
+    h = _i32(_i32(h ^ ((h & 0xFFFFFFFF) >> 13)) * 1274126177)
+    return ((h ^ ((h & 0xFFFFFFFF) >> 16)) & 0xFFFFFFFF) / 4294967296
+
+
+def facet_ground(width: int = W, height: int = H):
+    """The low-poly facet background of aktorlab.com (light theme), static: the same grid (cell 132,
+    corner jitter 0.68 of a cell, two triangles per cell), plaster tones 235..251 on #F4F4F6, and a
+    1 px edge of rgba(10,10,12,0.035), from the top-left corner. The site's moving lamp is not used.
+    Drawn at 4x and reduced to the card's 2x."""
+    import math
+    from PIL import Image, ImageDraw
+    cell, pad, k = 132, 160, 4
+    cols = math.ceil(width / cell) + 1
+    rows = math.ceil((height + pad) / cell) + 1
+
+    def corner(i: int, j: int) -> tuple[float, float]:
+        return (i * cell + ((_facet_hash(i, j, 0) - 0.5) * cell * 0.68 if i else 0),
+                j * cell + ((_facet_hash(i, j, 1) - 0.5) * cell * 0.68 if j else 0))
+
+    big = Image.new("RGB", (width * k * S // 2, height * k * S // 2), GROUND)
+    d = ImageDraw.Draw(big)
+    edges = Image.new("L", big.size, 0)
+    ed = ImageDraw.Draw(edges)
+    sc = k * S / 2  # logical px -> drawing px
+    for j in range(rows):
+        for i in range(cols):
+            a, b, c, e = corner(i, j), corner(i + 1, j), corner(i, j + 1), corner(i + 1, j + 1)
+            for tri, n in (((a, b, e), 8), ((a, e, c), 9)):
+                v = min(254, 235 + round(16 * _facet_hash(i, j, n)))
+                pts = [(x * sc, y * sc) for x, y in tri]
+                d.polygon(pts, fill=(v, v, min(255, v + 2)))
+                # a shared edge is stroked by both triangles; about 5% ink in the canvas original
+                ed.line(pts + [pts[0]], fill=13, width=max(1, round(sc)), joint="curve")
+    ink = Image.new("RGB", big.size, (10, 10, 12))
+    big.paste(ink, (0, 0), edges)
+    return big.resize((width * S, height * S), Image.LANCZOS)
 
 
 def _p(v: float) -> int:
@@ -161,7 +208,7 @@ def render(r: dict[str, Any], path: str) -> None:
     from PIL import Image, ImageDraw, ImageFilter
     F = _Fonts()
     f = card_fields(r)
-    im = Image.new("RGBA", (W * S, H * S), GROUND + (255,))
+    im = facet_ground().convert("RGBA")
 
     def tw(s: str, font) -> float:
         return font.getlength(s) / S
@@ -286,7 +333,7 @@ def render(r: dict[str, Any], path: str) -> None:
     ImageDraw.Draw(mask).rounded_rectangle([0, 0, logo.size[0] - 1, logo.size[1] - 1], radius=_p(12), fill=255)
     im.paste(logo, (_p(lx), _p(ly)), mask)
     T(d, (lx + ls + 16, ly + 37), "@AktorLab", F.grotesk(28), INK)
-    T(d, (gx1, ly + 36), f["footer"], fit_mono(f["footer"], 20, gx1 - gx0 - 260), MUTED, "rs")
+    T(d, (gx1, ly + 36), f["footer"], fit_mono(f["footer"], 20, gx1 - gx0 - 260), INK2, "rs")
     im.convert("RGB").save(path, optimize=True)
 
 
