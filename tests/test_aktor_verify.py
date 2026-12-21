@@ -57,10 +57,33 @@ class Unit(unittest.TestCase):
     def test_version_spec(self):
         self.assertTrue(manifest.version_ok(">=0.1,<0.2", "0.1.0"))
         self.assertFalse(manifest.version_ok(">=0.2", "0.1.0"))
-        self.assertEqual(__version__, "0.1.6")
+        self.assertEqual(__version__, "0.1.7")
         self.assertTrue(manifest.version_ok(">=0.1.5,<0.2", __version__))
         for f in sorted(EXAMPLE.parent.glob("*.aktor.json")):
             self.assertTrue(manifest.version_ok(json.loads(f.read_text())["tool_version"]), f.name)
+
+    def test_example_receipt_seal_and_card(self):
+        """The real receipt in examples/ (behind docs/sample-card.png) keeps its seal and draws a card."""
+        from PIL import Image
+        f = next(EXAMPLE.parent.glob("receipt-*.json"))
+        r = json.loads(f.read_text())
+        self.assertTrue(receipt.check(f)[0])
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "card.png"
+            card.render(r, str(out))
+            self.assertEqual(Image.open(out).size, (card.W * card.S, card.H * card.S))
+
+    def test_facet_ground_matches_site(self):
+        """The card ground is the aktorlab.com facet grid: hash values computed with the site's JS
+        (node, polar-stage.js hash) and the card's pixels stay in the site's tone range."""
+        for (i, j, n), want in {(0, 0, 0): 0.0, (1, 1, 0): 0.663851173594594, (3, 5, 8): 0.9612236032262444,
+                                (7, 11, 9): 0.8326396320480853, (9, 12, 1): 0.38109954120591283}.items():
+            self.assertAlmostEqual(card._facet_hash(i, j, n), want, places=12)
+        g = card.facet_ground(270, 340)
+        self.assertEqual(g.size, (270 * card.S, 340 * card.S))
+        lo, hi = g.convert("L").getextrema()
+        self.assertGreaterEqual(lo, 215)  # plaster tones 235+, minus the 5% edge ink
+        self.assertLessEqual(hi, 255)
 
     def test_engine_version_check_outcomes(self):
         full = "d3ddafb4cd75557d9fc17e2e5bcd7a6ae67aae3c"
