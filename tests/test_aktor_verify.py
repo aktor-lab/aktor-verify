@@ -71,7 +71,8 @@ class Unit(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             out = Path(d) / "card.png"
             card.render(r, str(out))
-            self.assertEqual(Image.open(out).size, (card.W * card.S, card.H * card.S))
+            with Image.open(out) as image:
+                self.assertEqual(image.size, (card.W * card.S, card.H * card.S))
 
     def test_facet_ground_matches_site(self):
         """The card ground is the aktorlab.com facet grid: hash values computed with the site's JS
@@ -199,10 +200,23 @@ class Integration(unittest.TestCase):
         self.assertEqual(r["results"]["token_counts"], "server")
         self.assertAlmostEqual(r["results"]["prefill_8k"]["prompt_tokens"], 8192, delta=8192 * 0.03)
         self.assertEqual(r["handle"], "@tester")
+        self.assertNotIn("looped", r["recipe"])
         self.assertIn("tok/s decode", out)
         blob = json.dumps(r)
         for bad in ("127.0.0.1", "clock", "Users/"):
             self.assertNotIn(bad, blob)
+
+    def test_looped_variant_is_sealed(self):
+        loop = {"physical_layers": 8, "loop_layers": 2, "loop_count": 3, "effective_layers": 12}
+        m = {"recipe": "test", "model": "Hy4.1-Flash", "variants": [{"match": "Stub GPU", "looped": loop}]}
+        with tempfile.TemporaryDirectory() as t:
+            p = Path(t) / "aktor.json"
+            p.write_text(json.dumps(m))
+            code, r, png, ok, *_ = self._run(["--model", "stub/Hy4.1-Flash"], recipe=p)
+        self.assertEqual(code, 0)
+        self.assertTrue(png and ok)
+        self.assertEqual(r["recipe"]["looped"], loop)
+        self.assertNotIn("looped", r["settings"]["request_extra_keys"])
 
     def test_sanity_fail_exit_2(self):
         code, r, *_ = self._run(["--wrong"])

@@ -20,12 +20,11 @@ Example (all keys optional except "recipe"):
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 from pathlib import Path
 from typing import Any
 
-from . import __version__
+from . import __version__, _json, receipt
 
 
 class ManifestError(ValueError):
@@ -36,7 +35,7 @@ def load(path: str | Path) -> dict[str, Any]:
     p = Path(path)
     try:
         raw = p.read_bytes()
-        m = json.loads(raw.decode("utf-8"))
+        m = _json.loads(raw.decode("utf-8"))
     except FileNotFoundError:
         raise ManifestError(f"manifest not found: {p.name}") from None
     except ValueError as e:
@@ -47,9 +46,16 @@ def load(path: str | Path) -> dict[str, Any]:
         if key in m and not isinstance(m[key], dict):
             raise ManifestError(f'"{key}" must be an object')
     _check_hashes(m.get("weights_sha256"), "weights_sha256")
-    for v in m.get("variants") or []:
-        if isinstance(v, dict):
+    variants = m.get("variants", [])
+    if not isinstance(variants, list) or not all(isinstance(v, dict) for v in variants):
+        raise ManifestError('"variants" must be a list of objects')
+    try:
+        receipt.validate_looped(m)
+        for v in variants:
             _check_hashes(v.get("weights_sha256"), "variants[].weights_sha256")
+            receipt.validate_looped({**m, **v})
+    except receipt.ReceiptError as e:
+        raise ManifestError(str(e)) from e
     if "request" in m and not isinstance(m["request"], dict):
         raise ManifestError('"request" must be an object')
     for key in ("expected", "reference"):

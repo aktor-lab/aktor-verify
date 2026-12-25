@@ -73,7 +73,7 @@ aktor-verify render examples/receipt-RTX5090-Qwen4-TensorFold-FITQ-5.00bpw.json 
 
 The card has eight tiles: decode (the headline number), prefill, first token, prose decode, peak memory, sanity, weights, and the comparison with the recipe's reference or the protocol line. The footer carries the receipt ID, the protocol, the label **Self-reported** and the date.
 
-**Self-reported** means you produced the receipt on your own machine and Aktor Lab did not watch the run. The seal proves `receipt.json` was not edited afterwards (`aktor-verify --check receipt.json`); it does not prove the hardware, the server or the numbers. Treat a receipt like a screenshot with a checksum.
+**Self-reported** means you produced the receipt on your own machine and Aktor Lab did not watch the run. The seal detects changes to the data covered by the checksum. Anyone can recompute it after editing a receipt. Treat a receipt like a screenshot with a checksum.
 
 ## Documentation
 
@@ -88,7 +88,7 @@ Third-party notices: the card uses Space Grotesk, Inter and JetBrains Mono, SIL 
 ## For Coding Agents & Automation
 
 - **Exit codes:** `0` all good · `2` sanity failed · `3` below the recipe's expected range · `1` tool error.
-- **Seal check:** `aktor-verify --check receipt.json` exits 0 when the SHA-256 matches.
+- Run `aktor-verify --check receipt.json` to verify the SHA-256 seal and any [looped model declaration](docs/SCHEMA.md#optional-looped-model-declaration). It exits 0 on success.
 - **Manifest:** the recipe's `aktor.json` declares model, engine pin, quant, accepted weights hashes, `expected` floors and `reference` numbers; see [`docs/SCHEMA.md`](docs/SCHEMA.md#the-recipe-manifest-aktorjson).
 - **Pin the tag** in every command (`@v0.1.7`); a branch name is not a reproducible receipt.
 - **Server selection:** `--url`, `--model`, `--gpu`, `--thinking on|off`, `--engine-version` when the server can't report the running commit. An API key comes from `AKTOR_API_KEY` or `OPENAI_API_KEY`.

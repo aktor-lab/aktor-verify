@@ -98,7 +98,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--out", default=".", help="folder for the receipt folder (default: current folder)")
     ap.add_argument("--no-card", action="store_true", help="skip receipt.png")
     ap.add_argument("--yes", "-y", action="store_true", help="don't ask before starting")
-    ap.add_argument("--check", metavar="RECEIPT_JSON", help="only verify a receipt's SHA-256 and exit")
+    ap.add_argument("--check", metavar="RECEIPT_JSON", help="verify the SHA-256 seal and any looped declaration, then exit")
     ap.add_argument("--version", action="version", version=f"aktor-verify {__version__} ({PROTOCOL})")
     return ap
 
@@ -112,15 +112,13 @@ def render_main(argv: list[str]) -> int:
     a = ap.parse_args(argv)
     src = Path(a.receipt)
     try:
-        ok, rid = receipt.check(src)
-    except (OSError, ValueError, KeyError) as e:
+        r, rid = receipt.read_checked(src)
+    except (OSError, receipt.ReceiptError) as e:
         err(f"can't read receipt: {e}")
         return EXIT_TOOL
-    if not ok:
-        err(f"receipt {rid}: hash does not match, refusing to draw a card for a modified receipt")
+    if r is None:
+        err(f"receipt {rid}: invalid seal, refusing to draw a card for a modified receipt")
         return EXIT_TOOL
-    import json
-    r = json.loads(src.read_text(encoding="utf-8"))
     out = Path(a.out) if a.out else src.with_name("receipt.png")
     tmp = out.with_name(f".{out.name}.tmp.png")
     try:
@@ -144,7 +142,7 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         err("stopped")
         return EXIT_TOOL
-    except (client.ServerError, manifest.ManifestError) as e:
+    except (client.ServerError, manifest.ManifestError, receipt.ReceiptError) as e:
         err(str(e))
         return EXIT_TOOL
     except OSError as e:
@@ -154,8 +152,9 @@ def main(argv: list[str] | None = None) -> int:
 
 def _main(a: argparse.Namespace) -> int:
     if a.check:
-        ok, rid = receipt.check(a.check)
-        print(f"receipt {rid}: {'OK, hash matches' if ok else 'MODIFIED, hash does not match'}")
+        checked, rid = receipt.read_checked(a.check)
+        ok = checked is not None
+        print(f"receipt {rid}: {'OK, hash matches' if ok else 'MODIFIED, invalid seal'}")
         return EXIT_OK if ok else EXIT_TOOL
 
     warnings: list[str] = []
@@ -278,6 +277,8 @@ def _main(a: argparse.Namespace) -> int:
     engine_note = None  # not a warning: printed once on stdout when the engine can't be checked
     if man:
         recipe = {k: man.get(k) for k in ("recipe", "recipe_commit", "model", "model_aliases", "quant")}
+        if "looped" in man:
+            recipe["looped"] = man["looped"]
         eng = dict(man.get("engine") or {})
         declared = eng.pop("version", None)
         check = versions.compare(declared, reported)

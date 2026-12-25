@@ -26,9 +26,9 @@ aktor-verify render ./aktor-receipt-2026-12-05-e29230dc/receipt.json [--out card
 ## What "Self-reported" means
 
 The person who ran the command produced the receipt on their own machine. Aktor Lab did not
-watch the run. The SHA-256 seal proves that `receipt.json` was not edited after the run
-(`aktor-verify --check receipt.json`); it does not prove the hardware, the server or the
-numbers. A `verified` weights tile means the file that was hashed matches the recipe's
+watch the run. Check the SHA-256 seal with `aktor-verify --check receipt.json`. Anyone can
+edit a receipt and recompute its checksum. The seal cannot authenticate the person who ran
+the test, the hardware, the server or the numbers. A `verified` weights tile means the file that was hashed matches the recipe's
 published hash, not that the server loaded that file. Treat a receipt like a screenshot with a
 checksum: good for comparing your setup with a recipe, not an independent benchmark.
 
@@ -75,6 +75,38 @@ hold numbers measured with this tool; a card without a measured reference simply
 A model that hides its thinking from `usage` (no `reasoning_tokens`) is counted on every generated
 token, thinking included.
 
+### Optional looped model declaration
+
+For `Hy4.1-Flash`, `Dory2.0` or `GLM-5.4`, a manifest can declare how many times the
+model visits a shared group of layers. This synthetic example shows the format only.
+
+```json
+{
+  "recipe": "Example",
+  "model": "Hy4.1-Flash",
+  "looped": {
+    "physical_layers": 8,
+    "loop_layers": 2,
+    "loop_count": 3,
+    "effective_layers": 12
+  }
+}
+```
+
+Use the exact model name above in `model` and put server-specific names in `model_aliases`.
+`physical_layers` counts distinct layers. A group of `loop_layers` layers runs `loop_count`
+times, including the first pass. A single pass gives the baseline depth. The group must fit
+within `physical_layers`. The total number of layer visits must satisfy
+`effective_layers = physical_layers + (loop_count - 1) * loop_layers`.
+All four fields are required. Each must be an integer from 1 through 9007199254740991
+for exact interchange with JSON readers that use double precision. Extra fields are rejected.
+
+A variant can replace the whole `looped` object. The tool checks the base declaration and each
+variant with its inherited fields before contacting the server. It copies the selected declaration
+to `receipt.json` as `recipe.looped` and checks it again when sealing, checking or rendering.
+These counts are self-reported. The tool neither infers them from a server ID nor sends them as
+request parameters. Omitting `looped` preserves the previous receipt format for any model.
+
 ## receipt.json (schema 1.2)
 
 `schema_version`, `tool`, `protocol` ("AVP-1"), `timestamp_utc`, `label` ("Self-reported"),
@@ -84,8 +116,11 @@ token, thinking included.
 per request), `sanity` (each check's pass or fail), `weights` (declared and measured hash,
 status), `comparison`, `expected`, `deviations`, `non_standard` with reasons, `warnings` (every
 warning printed in the terminal), `exit_code`, `submission` (empty, reserved) and `integrity`:
-SHA-256 over the canonical JSON of every other field (sorted keys, no spaces). The receipt ID is
-its first 8 characters.
+SHA-256 over the canonical JSON of every other field (UTF-8, sorted keys, compact separators,
+unescaped non-ASCII text). Only the top-level `integrity` object is excluded. It must contain
+exactly the algorithm `sha256`, the tool's scope string, the full lowercase hex digest in
+`sha256` and its first eight characters in `receipt_id`. Duplicate keys and non-finite numbers
+are rejected in both manifests and receipts.
 
 `recipe.engine.version_check` (new in schema 1.2, aktor-verify 0.1.6) is one of:
 
@@ -146,7 +181,7 @@ paths or addresses; a model id that is a local path is cut to its last part.
                        <model folder>/model.fitq); hashed after the run, only then the card says "verified"
 --out DIR              where the aktor-receipt-<date>-<id>/ folder goes (default: .)
 --no-card              skip receipt.png (the terminal text card is always printed)
---check FILE           verify a receipt's SHA-256 and exit
+--check FILE           verify the receipt seal and any looped declaration, then exit
 render FILE [--out]    redraw receipt.png from an existing receipt.json
 ```
 
