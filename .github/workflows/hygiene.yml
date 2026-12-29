@@ -1,0 +1,23 @@
+name: Public Repo Hygiene
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hygiene:
+    # tests/test_aktor_verify.py contains a synthetic home-directory path
+    # fixture for test_model_id_privacy; skip leak scan only on that file.
+    uses: aktor-lab/.github/.github/workflows/public-repo-hygiene.yml@main
+    with:
+      exclude_paths: "tests/test_aktor_verify.py"
